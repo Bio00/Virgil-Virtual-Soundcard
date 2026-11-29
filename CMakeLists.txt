@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(virgil VERSION 0.9.1 LANGUAGES C CXX)
+project(virgil VERSION 0.9.2 LANGUAGES C CXX)
 # Marks a patched build in the version Virgil shows (e.g. -DVIRGIL_VERSION_SUFFIX=-dcfix
 # shows 0.8.3-dcfix); the numeric version used by packages and bundles stays.
 # Defaults to the VIRGIL_BUILD_SUFFIX environment variable, so every platform's
@@ -56,9 +56,15 @@ add_library(virgil_net STATIC
   src/common/net.cpp
   src/common/ptp.cpp
   src/common/config.cpp
+  src/common/work_interval.cpp
   src/daemon/engine.cpp)
 include(cmake/rust_bridge.cmake)
 target_link_libraries(virgil_net PUBLIC virgil_client virgil_dante)
+if(APPLE)
+  # Audio Workgroup intervals (audio_workgroup), for the engine and the
+  # Dante threads alike (the Rust staticlib's own link line is not used).
+  target_link_libraries(virgil_net PUBLIC "-framework AudioToolbox")
+endif()
 if(WIN32)
   target_link_libraries(virgil_net PUBLIC ws2_32 iphlpapi)
 endif()
@@ -84,7 +90,7 @@ if(WIN32)
   set(VIRGIL_ICON_SOURCES ${CMAKE_BINARY_DIR}/generated/virgil_icon.rc)
 endif()
 
-add_executable(virgild src/daemon/main.cpp src/daemon/control.cpp src/daemon/diagnostics.cpp src/daemon/http_server.cpp src/daemon/remote_auth.cpp
+add_executable(virgild src/daemon/main.cpp src/daemon/awdl.cpp src/daemon/control.cpp src/daemon/diagnostics.cpp src/daemon/http_server.cpp src/daemon/remote_auth.cpp
                     ${VIRGIL_UI_HEADER} ${VIRGIL_ICON_SOURCES})
 target_include_directories(virgild PRIVATE ${CMAKE_BINARY_DIR}/generated)
 target_compile_definitions(virgild PRIVATE VIRGIL_VERSION="${VIRGIL_VERSION_STRING}")

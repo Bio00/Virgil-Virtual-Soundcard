@@ -14,6 +14,7 @@
 #include "virgil/platform.h"
 #include "virgil/shm.h"
 #include "virgil/shm_layout.h"
+#include "awdl.h"
 #include "control.h"
 #include "virgil/dante_bridge.h"
 
@@ -165,6 +166,7 @@ int run_daemon(virgil::DaemonContext& ctx, void (*on_started)()) {
   };
 
   int rc = 0;
+  virgil::AwdlGuard awdl;  // pause_awdl: awdl0 off while the engine runs
   while (!g_quit) {
     virgil::Config cfg;
     {
@@ -231,6 +233,7 @@ int run_daemon(virgil::DaemonContext& ctx, void (*on_started)()) {
     // restart the audio engine rather than staying silent.
     int addr_gone_s = 0;
     while (!g_quit && !ctx.reload) {
+      awdl.enforce(engine && cfg.pause_awdl);
       wait_reload(1000000000LL);
       // The engine is bound to the address it started with. When that
       // address goes away (DHCP renewal, Wi-Fi joining another network, a

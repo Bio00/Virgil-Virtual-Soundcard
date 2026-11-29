@@ -81,6 +81,14 @@ remote_access = false
 # network ports in use) until started again; the service keeps running.
 # Stop / Start in Virgil Control set this.
 enabled = true
+# macOS: keep awdl0 (AirDrop, AirPlay to nearby devices, Sidecar,
+# Universal Control) off while Virgil runs; turned back on when it stops.
+# Steadier Dante threads at low latency where many Apple devices are around.
+#pause_awdl = false
+# macOS (experimental): the audio engine and the Dante threads each join
+# their own Audio Workgroup interval, so the scheduler knows every cycle's
+# deadline, as for Core Audio apps' IO threads.
+#audio_workgroup = false
 # Name of the shared-memory soundcard the drivers connect to. Empty = the
 # default; only for running several virgild instances side by side (apps
 # then pick one with the VIRGIL_SHM_NAME environment variable).

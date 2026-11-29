@@ -89,6 +89,14 @@ struct Config {
   // false: Virgil is stopped (Stop in Virgil Control): no audio engine, off
   // the Dante network, all its ports free, until started again.
   bool enabled = true;
+  // macOS: keep awdl0 (AirDrop, AirPlay to nearby devices, Sidecar,
+  // Universal Control) off while Virgil runs, so its route changes and
+  // channel hopping do not hold the Dante threads (see README, Live use).
+  bool pause_awdl = false;
+  // macOS: the engine and Dante threads each join their own Audio Workgroup
+  // interval, as Core Audio's IO threads are: the scheduler knows every
+  // cycle's deadline (see README, Live use).
+  bool audio_workgroup = false;
 
   // Channel names ([channel_names] tx1 = Kick ...); "" = the device's own
   // ("TX n" / "RX n", or a name given in Dante Controller). Index 0 = channel 1.

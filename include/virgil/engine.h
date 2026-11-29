@@ -59,6 +59,11 @@ struct EngineCounters {
   // Sending-thread wakeups with a receiver's flow running (cumulative): the
   // lag figures only count while this grows (something was transmitted).
   uint64_t tx_running_wakeups = 0;
+  // Why the sending thread was late (see VgDanteTxStats): longest send()
+  // and sleep overshoot since the last sample (ns), and calls over 1 ms
+  // (cumulative).
+  uint64_t tx_max_send_ns = 0, tx_slow_sends = 0;
+  uint64_t tx_max_oversleep_ns = 0, tx_late_sleeps = 0;
   struct App {
     uint32_t slot = 0, pid = 0;
     std::string name;

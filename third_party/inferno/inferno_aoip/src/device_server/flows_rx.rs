@@ -257,6 +257,10 @@ impl<P: ProxyToSamplesBuffer> FlowsReceiverInternal<P> {
     if let Err(e) = set_current_thread_realtime_period(80, 1_000_000) {
       warn!("flows RX: could not raise the thread priority: {e:?}");
     }
+    // Virgil patch: one cycle per wakeup (packets to take in), due within
+    // the interval at which received audio is handed on.
+    let mut work_interval = crate::util::os::work_interval::for_current_thread("flows RX");
+    let cycle_ns = closing_samples_interval.as_nanos().min(u64::MAX as u128) as u64;
     loop {
       let write_to_rbs =
         self.sockets.iter().find(|opt| opt.is_some()).is_some() || self.silence_writers.len() > 0;
@@ -266,7 +270,13 @@ impl<P: ProxyToSamplesBuffer> FlowsReceiverInternal<P> {
         self.current_timestamp.store(usize::MAX, Ordering::Release);
         None
       };
+      if let Some(w) = work_interval.as_mut() {
+        w.end();
+      }
       self.poll.poll(&mut events, timeout).log_and_forget();
+      if let Some(w) = work_interval.as_mut() {
+        w.begin(cycle_ns);
+      }
       // Virgil patch: a dropped FlowsReceiver (abnormal teardown, no Shutdown
       // command) ends the thread, whether or not a waker event came.
       if self.commands_receiver.is_closed() {

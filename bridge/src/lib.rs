@@ -254,6 +254,13 @@ pub extern "C" fn vg_dante_set_version(major: u32, minor: u32, patch: u32) {
     );
 }
 
+/// Whether the Dante network threads started after this use their own Audio
+/// Workgroup interval (macOS; [device] audio_workgroup).
+#[no_mangle]
+pub extern "C" fn vg_dante_set_audio_workgroup(on: u32) {
+    inferno_aoip::utils::work_interval::set_enabled(on != 0);
+}
+
 static LAST_ERROR: std::sync::Mutex<Option<CString>> = std::sync::Mutex::new(None);
 
 fn set_last_error(msg: &str) {
@@ -417,6 +424,10 @@ pub struct VgDanteTxStats {
     lag_over_2ms: u64,
     lag_over_4ms: u64,
     running_wakeups: u64,
+    max_send_ns: u64,
+    slow_sends: u64,
+    max_oversleep_ns: u64,
+    late_sleeps: u64,
 }
 
 /// # Safety
@@ -437,6 +448,10 @@ pub unsafe extern "C" fn vg_dante_tx_stats(out: *mut VgDanteTxStats) {
             lag_over_2ms: s.lag_over_2ms,
             lag_over_4ms: s.lag_over_4ms,
             running_wakeups: s.running_wakeups,
+            max_send_ns: s.max_send_ns,
+            slow_sends: s.slow_sends,
+            max_oversleep_ns: s.max_oversleep_ns,
+            late_sleeps: s.late_sleeps,
         };
     }
 }

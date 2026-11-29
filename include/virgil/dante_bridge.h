@@ -66,12 +66,24 @@ typedef struct VgDanteTxStats {
   // Wakeups that saw at least one running flow (packets going out): the
   // lag figures above only mean something while this grows.
   uint64_t running_wakeups;
+  // Why the sending thread is late: the longest single send() of a media
+  // packet (ns, since the last call: time held in the kernel's network
+  // stack) and the longest sleep overshoot (ns, since the last call: time
+  // the scheduler kept it waiting), plus how many of each took over 1 ms
+  // (cumulative).
+  uint64_t max_send_ns;
+  uint64_t slow_sends;
+  uint64_t max_oversleep_ns;
+  uint64_t late_sleeps;
 } VgDanteTxStats;
 
 // Starts the Dante device. Returns an opaque handle, or NULL on failure.
 void* vg_dante_start(const VgDanteConfig* config);
 // Software version Dante Controller shows for the device.
 void vg_dante_set_version(unsigned major, unsigned minor, unsigned patch);
+// Whether the Dante network threads started from now on join their own
+// Audio Workgroup interval (macOS; elsewhere ignored).
+void vg_dante_set_audio_workgroup(uint32_t on);  // 0 = off
 // Why the last vg_dante_start() failed (NULL if unknown).
 const char* vg_dante_last_error(void);
 // Publishes the PTP clock: ptp_ns = t + shift + (t - last_sync) * freq_scale,

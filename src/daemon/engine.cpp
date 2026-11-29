@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 
 #include "virgil/client.h"
 #include "virgil/dante_bridge.h"
@@ -18,6 +19,7 @@ static_assert(int(virgil::kRemoteRxLatencyNs) == VG_SETTING_RX_LATENCY_NS &&
 #include "virgil/platform.h"
 #include "virgil/ptp.h"
 #include "virgil/sample_convert.h"
+#include "virgil/work_interval.h"
 
 namespace virgil {
 
@@ -271,6 +273,7 @@ bool Engine::start(std::unique_ptr<ClockSource> clock) {
       for (int i = 0; i < 60 && !ptp->time_set(); ++i)
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
+    vg_dante_set_audio_workgroup(cfg_.audio_workgroup ? 1 : 0);
     dante_ = vg_dante_start(&dc);
     if (!dante_) {
       const char* why = vg_dante_last_error();
@@ -425,6 +428,18 @@ void Engine::tick_loop() {
                     "wakes the engine on the 1 ms timer, so expect late ticks: use tick_us = 1000",
                     cfg_.tick_us);
 
+  // audio_workgroup: one cycle per tick, due one tick later.
+  std::unique_ptr<WorkInterval> work;
+  if (cfg_.audio_workgroup) {
+    work = std::make_unique<WorkInterval>("Virgil engine");
+    if (work->ok())
+      VIRGIL_LOG_INFO("audio engine: joined its own Audio Workgroup interval");
+    else {
+      VIRGIL_LOG_WARN("audio engine: no Audio Workgroup (error %d)", work->error());
+      work.reset();
+    }
+  }
+
   const uint32_t ring = cfg_.ring_frames;
   const uint64_t mask = ring - 1;
   const uint64_t dtmask = dtring_ - 1, drmask = drring_ - 1;
@@ -507,7 +522,9 @@ void Engine::tick_loop() {
       prev_m = m;
       continue;
     }
+    if (work) work->end();
     sleep_until_ns(deadline, spin);
+    if (work) work->begin(period_ns);
     {
       // Late by more than the drivers' margin: their audio missed the tick.
       const int64_t late = mono_ns() - deadline;
@@ -823,6 +840,10 @@ EngineCounters Engine::counters() {
     c.tx_lag_over[2] = ts.lag_over_2ms;
     c.tx_lag_over[3] = ts.lag_over_4ms;
     c.tx_running_wakeups = ts.running_wakeups;
+    c.tx_max_send_ns = ts.max_send_ns;
+    c.tx_slow_sends = ts.slow_sends;
+    c.tx_max_oversleep_ns = ts.max_oversleep_ns;
+    c.tx_late_sleeps = ts.late_sleeps;
   }
   for (uint32_t i = 0; i < kMaxTxClients; ++i) {
     const ClientSlot& s = hdr_->clients[i];

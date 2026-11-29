@@ -158,6 +158,8 @@ bool parse_config(const std::string& text, Config* c, std::string* error) {
         c->process_id = u;
       }
       else if (key == "enabled") { if (!need_bool(&c->enabled)) return false; }
+      else if (key == "pause_awdl") { if (!need_bool(&c->pause_awdl)) return false; }
+      else if (key == "audio_workgroup") { if (!need_bool(&c->audio_workgroup)) return false; }
       else if (key == "packet_time_us" || key == "sap") legacy();
       else return fail("unknown key '" + key + "'");
     } else if (section == "channel_names") {
@@ -576,6 +578,8 @@ std::string format_config(const Config& c) {
   if (c.tx_packet_frames) o << "tx_packet_frames = " << c.tx_packet_frames << "\n";
   if (c.tx_wake_margin_us) o << "tx_wake_margin_us = " << c.tx_wake_margin_us << "\n";
   if (!c.enabled) o << "enabled = false\n";
+  if (c.pause_awdl) o << "pause_awdl = true\n";
+  if (c.audio_workgroup) o << "audio_workgroup = true\n";
   o << "control_port = " << c.control_port << "\n";
   if (c.remote_access) o << "remote_access = true\n";
   if (!c.remote_password.empty()) o << "remote_password = \"" << c.remote_password << "\"\n";

@@ -405,6 +405,41 @@ the Core Audio time-constraint policy; they used to fall back to normal
 priority ("could not raise the thread priority" in the log), which, under
 load, woke the sending thread tens of ms late.
 
+**Live use at low latency (macOS).** Real-time priority does not protect
+the Dante threads from the kernel's own network work: the sending thread
+spends a moment inside `send()` for every packet, and while the network
+stack is busy (Wi-Fi joining or scanning, AirDrop/AWDL with many Apple
+devices around, an adapter or address change) it can be held there for
+several milliseconds, more than a 1-2 ms transmit latency covers. A late
+send is logged with its cause:
+
+```
+tx lag of 331 samples detected, dropout occurs! (cause: send() blocked 6.8 ms in the network stack; ...)
+tx lag of 240 samples detected, dropout occurs! (cause: the thread woke 4.9 ms late from sleep; ...)
+```
+
+The first is the network stack, the second the scheduler (*Dropouts and
+diagnostics* gives the longest of each). For a show at low latency:
+
+- *Pause AirDrop/AWDL while Virgil runs* in Settings (`pause_awdl = true`
+  under `[device]`) keeps awdl0 off while Virgil runs
+  (AirDrop, AirPlay to nearby devices, Sidecar and Universal Control stop
+  working meanwhile; awdl0 is turned back on when Virgil stops). macOS
+  turns it on again now and then; Virgil turns it off again within a
+  second and logs it at most once a minute. If virgild ends abnormally
+  awdl0 stays off until `sudo ifconfig awdl0 up` or a restart.
+- *Audio threads in an Audio Workgroup* in Settings (`audio_workgroup =
+  true` under `[device]`, experimental): the audio engine and the Dante
+  threads each join their own Audio Workgroup interval and mark every
+  cycle's deadline, as Core Audio does for apps' IO threads, so macOS keeps
+  them on fast cores at a clock that meets it. The log says *joined its own
+  Audio Workgroup interval* for each. It helps against the second kind of
+  line above (the scheduler), not against the network stack; compare the
+  dropout log with and without it.
+- Turn Wi-Fi off, or at least do not change networks during the show.
+- Plug the Dante adapter straight into the Mac, not into a hub that also
+  carries the charger: a hub reset takes the adapter away for ~25 s.
+
 ### Dante over Wi-Fi
 
 Dante is made for wired Ethernet, and Audinate does not support it over

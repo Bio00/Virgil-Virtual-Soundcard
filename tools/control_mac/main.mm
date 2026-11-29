@@ -1159,6 +1159,20 @@ RemoteInfo parse_remote(const std::string& status_body) {
                                         target:nil
                                         action:nil];
   wifi.state = f.wifi ? NSControlStateValueOn : NSControlStateValueOff;
+  NSButton* awdl = [NSButton checkboxWithTitle:@"Pause AirDrop/AWDL while Virgil runs (steadier at low latency)"
+                                        target:nil
+                                        action:nil];
+  awdl.state = f.pause_awdl ? NSControlStateValueOn : NSControlStateValueOff;
+  awdl.toolTip = @"Keeps awdl0 off while Virgil runs: AirDrop, AirPlay to nearby devices, Sidecar and Universal "
+                 @"Control stop working meanwhile. Turned back on when Virgil stops.";
+  NSButton* workgroup =
+      [NSButton checkboxWithTitle:@"Audio threads in an Audio Workgroup (as Core Audio apps; experimental)"
+                           target:nil
+                           action:nil];
+  workgroup.state = f.audio_workgroup ? NSControlStateValueOn : NSControlStateValueOff;
+  workgroup.toolTip = @"The audio engine and the Dante threads each join their own Audio Workgroup interval, so "
+                      @"macOS knows every cycle's deadline (fast cores, enough clock). Compare the dropout log "
+                      @"with and without it.";
   // The web panel from other computers ([device] remote_access / remote_password).
   NSButton* remoteOn = [NSButton checkboxWithTitle:@"Allow remote access from other computers (web browser)"
                                             target:nil
@@ -1198,6 +1212,8 @@ RemoteInfo parse_remote(const std::string& status_body) {
     @[ label(@"Clock:"), clock ],
     @[ [NSGridCell emptyContentView], master ],
     @[ [NSGridCell emptyContentView], wifi ],
+    @[ [NSGridCell emptyContentView], awdl ],
+    @[ [NSGridCell emptyContentView], workgroup ],
     @[ [NSGridCell emptyContentView], remoteOn ],
     @[ label(@"Remote password:"), password ],
     @[ [NSGridCell emptyContentView], remoteInfo ],
@@ -1262,6 +1278,8 @@ RemoteInfo parse_remote(const std::string& status_body) {
     g.local_clock = clock.indexOfSelectedItem == 1;
     g.master_capable = master.state == NSControlStateValueOn;
     g.wifi = wifi.state == NSControlStateValueOn;
+    g.pause_awdl = awdl.state == NSControlStateValueOn;
+    g.audio_workgroup = workgroup.state == NSControlStateValueOn;
     g.remote_access = remoteOn.state == NSControlStateValueOn;
     g.remote_password = password.stringValue.UTF8String ?: "";
     return g;

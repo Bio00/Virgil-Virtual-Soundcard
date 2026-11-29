@@ -137,6 +137,11 @@ class Diagnostics {
   uint64_t send_lag_over_[4] = {};  // wakeups later than 0.5 / 1 / 2 / 4 ms (since reset)
   int64_t last_stall_ms_ = 0;  // an engine stall was seen in this sample (wall ms)
   double worst_send_lag_ms_ = 0;  // since reset
+  // Why the sending thread was late (since reset): longest send() of a
+  // packet (held in the kernel's network stack) and longest sleep overshoot
+  // (held by the scheduler), and how many of each took over 1 ms.
+  double worst_send_call_ms_ = 0, worst_oversleep_ms_ = 0;
+  uint64_t slow_sends_ = 0, late_sleeps_ = 0;
   // Transmit latency suggestion: what the sending thread did while packets
   // went out, since reset or the last change of tick_us (the send delay
   // depends on it). Engine reloads and other settings changes keep it; so

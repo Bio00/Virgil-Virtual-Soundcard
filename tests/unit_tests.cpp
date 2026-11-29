@@ -11,6 +11,7 @@
 #include "virgil/client.h"
 #include "virgil/config.h"
 #include "virgil/engine.h"
+#include "virgil/work_interval.h"
 #include "virgil/media_clock.h"
 #include "virgil/platform.h"
 #include "virgil/ptp.h"
@@ -924,6 +925,46 @@ TEST(control_conf_aliases_and_last_wins) {
   g.wifi = false;
   const std::string off = vc::apply_settings(on, g);
   CHECK(parse_config(off, &d, &err) && !d.ptp_wifi && !vc::load_settings(off, {}).wifi);
+  // pause_awdl: off by default, read by the daemon, kept by Settings saves
+  // and written back by format_config.
+  CHECK(parse_config("[device]\n", &d, &err) && !d.pause_awdl);
+  const std::string awdl = "[device]\npause_awdl = true\n";
+  CHECK(parse_config(awdl, &d, &err) && d.pause_awdl);
+  CHECK(parse_config(vc::apply_settings(awdl, vc::load_settings(awdl, {})), &d, &err) && d.pause_awdl);
+  CHECK(format_config(d).find("pause_awdl = true") != std::string::npos);
+  CHECK(!parse_config("[device]\npause_awdl = maybe\n", &d, &err));
+  // In Settings: read from the file, written only once used.
+  CHECK(vc::load_settings(awdl, {}).pause_awdl && !vc::load_settings(t, {}).pause_awdl);
+  CHECK(vc::apply_settings(t, g).find("pause_awdl") == std::string::npos);
+  vc::SettingsForm a = g;
+  a.pause_awdl = true;
+  const std::string awdl_on = vc::apply_settings(t, a);
+  CHECK(parse_config(awdl_on, &d, &err) && d.pause_awdl && vc::load_settings(awdl_on, {}).pause_awdl);
+  a.pause_awdl = false;
+  const std::string awdl_off = vc::apply_settings(awdl_on, a);
+  CHECK(parse_config(awdl_off, &d, &err) && !d.pause_awdl && !vc::load_settings(awdl_off, {}).pause_awdl);
+  // audio_workgroup: the same way.
+  CHECK(parse_config("[device]\n", &d, &err) && !d.audio_workgroup);
+  CHECK(vc::apply_settings(t, g).find("audio_workgroup") == std::string::npos);
+  vc::SettingsForm w = g;
+  w.audio_workgroup = true;
+  const std::string wg_on = vc::apply_settings(t, w);
+  CHECK(parse_config(wg_on, &d, &err) && d.audio_workgroup && vc::load_settings(wg_on, {}).audio_workgroup);
+  CHECK(format_config(d).find("audio_workgroup = true") != std::string::npos);
+  w.audio_workgroup = false;
+  CHECK(parse_config(vc::apply_settings(wg_on, w), &d, &err) && !d.audio_workgroup);
+  {
+    // The engine's helper: joins on this thread and runs cycles (macOS 11+).
+    virgil::WorkInterval wi("virgil unit test");
+#if defined(__APPLE__)
+    CHECK(wi.ok());
+#endif
+    for (int i = 0; i < 3; ++i) {
+      wi.begin(1000000);
+      wi.end();
+    }
+    wi.end();
+  }
   // Receive latency presets up to the daemon's maximum.
   CHECK(std::string(vc::kRxLatencies[std::size(vc::kRxLatencies) - 1]) == std::to_string(kMaxLatencyUs / 1000));
   // A key that is not there yet goes into [device], or [network] without one.

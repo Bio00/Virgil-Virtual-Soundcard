@@ -162,6 +162,10 @@ struct FlowsTransmitterInternal<P: ProxyToSamplesBuffer> {
   // Virgil patch: the same for packets that could not be sent.
   send_log_quiet_until: Option<Clock>,
   send_logs_suppressed: u64,
+  // Virgil patch: slowest send() of the previous transmit() round and the
+  // overshoot of the last sleep, in ns (to explain a late wakeup).
+  prev_round_max_send_ns: u64,
+  last_oversleep_ns: u64,
   //callback: SamplesRequestCallback,
 }
 
@@ -176,6 +180,33 @@ enum SendFailure {
 fn late_skip_samples(lag: ClockDiff, max_lag: usize, fpp: usize) -> usize {
   let excess = (lag.max(0) as usize).saturating_sub(max_lag);
   excess.div_ceil(fpp) * fpp
+}
+
+/// Virgil patch: the cause of a late wakeup for the dropout log line, from
+/// the slowest send() of the round before and the overshoot of the sleep
+/// before this round (both in ns).
+fn late_cause(prev_send_ns: u64, oversleep_ns: u64) -> String {
+  let ms = |ns: u64| ns as f64 / 1e6;
+  let slow = super::tx_stats::SLOW_CALL_NS;
+  if prev_send_ns > slow && prev_send_ns >= oversleep_ns {
+    format!(
+      "(cause: send() blocked {:.1} ms in the network stack; sleep overshoot {:.1} ms)",
+      ms(prev_send_ns),
+      ms(oversleep_ns)
+    )
+  } else if oversleep_ns > slow {
+    format!(
+      "(cause: the thread woke {:.1} ms late from sleep; slowest send() {:.1} ms)",
+      ms(oversleep_ns),
+      ms(prev_send_ns)
+    )
+  } else {
+    format!(
+      "(cause unclear: slowest send() {:.2} ms, sleep overshoot {:.2} ms; held between the calls)",
+      ms(prev_send_ns),
+      ms(oversleep_ns)
+    )
+  }
 }
 
 impl<P: ProxyToSamplesBuffer> FlowsTransmitterInternal<P> {
@@ -211,6 +242,11 @@ impl<P: ProxyToSamplesBuffer> FlowsTransmitterInternal<P> {
     let mut late_counted = false;
     let mut wakeup_lag: ClockDiff = 0;
     let mut measured = false; // Virgil patch: a running flow's lag was seen
+    // Virgil patch: why a wakeup was late: the slowest send() of the round
+    // before and how late the sleep before this round ended.
+    let prev_send_ns = std::mem::take(&mut self.prev_round_max_send_ns);
+    let oversleep_ns = std::mem::take(&mut self.last_oversleep_ns);
+    let mut round_max_send_ns: u64 = 0;
     for flow in &mut self.flows.iter_mut().filter_map(|opt| opt.as_mut()) {
       if flow.expired.load(Ordering::Relaxed) {
         continue;
@@ -248,10 +284,11 @@ impl<P: ProxyToSamplesBuffer> FlowsTransmitterInternal<P> {
               self.lag_logs_suppressed += 1;
             } else {
               let more = std::mem::take(&mut self.lag_logs_suppressed);
+              let cause = late_cause(prev_send_ns, oversleep_ns);
               if more > 0 {
-                error!("tx lag of {lag} samples detected, dropout occurs! ({more} more since the last such line)");
+                error!("tx lag of {lag} samples detected, dropout occurs! {cause} ({more} more since the last such line)");
               } else {
-                error!("tx lag of {lag} samples detected, dropout occurs!");
+                error!("tx lag of {lag} samples detected, dropout occurs! {cause}");
               }
               self.lag_log_quiet_until = Some((now as Clock).wrapping_add(sample_rate as Clock));
             }
@@ -329,7 +366,15 @@ impl<P: ProxyToSamplesBuffer> FlowsTransmitterInternal<P> {
         // Virgil patch: a packet that cannot be sent is dropped (counted,
         // logged at most once a second), not retried: retrying in a tight
         // loop blocked the other flows and logged every attempt.
-        let mut sent = match flow.socket.send(&pbuff[0..to_send]) {
+        // Virgil patch: time every send(); a slow one means the kernel's
+        // network stack held the thread (told apart from a late wakeup in
+        // the dropout log line and the diagnostics).
+        let send_start = std::time::Instant::now();
+        let first = flow.socket.send(&pbuff[0..to_send]);
+        let send_ns = send_start.elapsed().as_nanos() as u64;
+        super::tx_stats::send_duration(send_ns);
+        round_max_send_ns = round_max_send_ns.max(send_ns);
+        let mut sent = match first {
           Ok(written) if written == to_send => Ok(()),
           Ok(written) => Err(SendFailure::Short(written)),
           Err(e) => Err(SendFailure::Error(e.kind())),
@@ -388,6 +433,7 @@ impl<P: ProxyToSamplesBuffer> FlowsTransmitterInternal<P> {
                 super::tx_stats::running_wakeup();
               }
               std::thread::yield_now();
+              self.prev_round_max_send_ns = round_max_send_ns;
               return;
             }
           }
@@ -406,6 +452,7 @@ impl<P: ProxyToSamplesBuffer> FlowsTransmitterInternal<P> {
     if measured {
       super::tx_stats::running_wakeup();
     }
+    self.prev_round_max_send_ns = round_max_send_ns;
   }
 
   async fn run(&mut self, mut start_time_rx: Option<tokio::sync::oneshot::Receiver<Clock>>) {
@@ -461,6 +508,8 @@ impl<P: ProxyToSamplesBuffer> FlowsTransmitterInternal<P> {
     if let Err(e) = set_current_thread_realtime_period(81, packet_ns) {
       warn!("flows TX: could not raise the thread priority: {e:?}");
     }
+    // Virgil patch: one cycle per wakeup, due one packet later.
+    let mut work_interval = crate::util::os::work_interval::for_current_thread("flows TX");
     loop {
       let min_next_ts = self
         .flows
@@ -504,8 +553,19 @@ impl<P: ProxyToSamplesBuffer> FlowsTransmitterInternal<P> {
           .store(cur_ts_opt.unwrap_or(usize::MAX), Ordering::SeqCst /*TODO: really needed?*/);
         self.on_transfer.as_ref().map(|transfer| (transfer.callback)());
 
+        if let Some(w) = work_interval.as_mut() {
+          w.end();
+        }
         if !sleep_duration.is_zero() {
+          // Virgil patch: how much later than asked the thread woke up.
+          let slept_from = std::time::Instant::now();
           std::thread::sleep(sleep_duration);
+          let over = slept_from.elapsed().saturating_sub(sleep_duration).as_nanos() as u64;
+          super::tx_stats::oversleep(over);
+          self.last_oversleep_ns = over;
+        }
+        if let Some(w) = work_interval.as_mut() {
+          w.begin(packet_ns);
         }
         if let Some(now) = self.now() {
           // Virgil patch: if the media clock stepped backwards (e.g. when PTP
@@ -532,6 +592,9 @@ impl<P: ProxyToSamplesBuffer> FlowsTransmitterInternal<P> {
         // after updating current timestamp, before waiting
         self.current_timestamp.store(usize::MAX, Ordering::SeqCst);
         self.on_transfer.as_ref().map(|transfer| (transfer.callback)());
+        if let Some(w) = work_interval.as_mut() {
+          w.end();
+        }
 
         select! {
           recv_opt = self.commands_receiver.recv() => {
@@ -759,6 +822,8 @@ impl FlowsTransmitter {
       lag_logs_suppressed: 0,
       send_log_quiet_until: None,
       send_logs_suppressed: 0,
+      prev_round_max_send_ns: 0,
+      last_oversleep_ns: 0,
     };
     internal.run(start_time_rx).await;
   }
@@ -1038,6 +1103,16 @@ impl FlowsTransmitter {
 #[cfg(test)]
 mod tests {
   use super::late_skip_samples;
+
+  #[test]
+  fn late_cause_names_the_slow_call() {
+    use super::late_cause;
+    assert!(late_cause(6_500_000, 100_000).starts_with("(cause: send() blocked 6.5 ms"));
+    assert!(late_cause(200_000, 4_000_000).starts_with("(cause: the thread woke 4.0 ms late"));
+    assert!(late_cause(200_000, 300_000).starts_with("(cause unclear"));
+    // both slow: the longer one is named
+    assert!(late_cause(2_000_000, 5_000_000).starts_with("(cause: the thread woke 5.0 ms late"));
+  }
 
   #[test]
   fn first_send_ts_without_delay_is_next_packet_boundary() {

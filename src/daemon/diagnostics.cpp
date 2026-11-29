@@ -257,6 +257,8 @@ void Diagnostics::reset(int64_t now) {
   worst_stall_ms_ = 0;
   worst_wakeup_lag_ms_ = 0;
   for (auto& n : send_lag_over_) n = 0;
+  worst_send_call_ms_ = worst_oversleep_ms_ = 0;
+  slow_sends_ = late_sleeps_ = 0;
   reset_tx_observation_locked(tx_tick_us_);
   since_ms_ = now;
 }
@@ -384,6 +386,10 @@ void Diagnostics::sample(const EngineCounters& c, const Config& cfg, int64_t now
     const double wake_lag = c.tx_max_wakeup_lag_samples * 1000.0 / rate;
     worst_wakeup_lag_ms_ = std::max(worst_wakeup_lag_ms_, wake_lag);
     for (int i = 0; i < 4; ++i) send_lag_over_[i] += delta(c.tx_lag_over[i], prev_.tx_lag_over[i]);
+    worst_send_call_ms_ = std::max(worst_send_call_ms_, c.tx_max_send_ns / 1e6);
+    worst_oversleep_ms_ = std::max(worst_oversleep_ms_, c.tx_max_oversleep_ns / 1e6);
+    slow_sends_ += delta(c.tx_slow_sends, prev_.tx_slow_sends);
+    late_sleeps_ += delta(c.tx_late_sleeps, prev_.tx_late_sleeps);
     const uint64_t rs = delta(c.resyncs, prev_.resyncs);
     if (rs) add_locked(Kind::ClockJump, std::string(), rs, 0, now, std::string());
     // Transmit latency suggestion: seconds in which packets went out. A
@@ -510,6 +516,20 @@ std::vector<std::string> Diagnostics::hints_locked(int64_t now) const {
     h.push_back(fmt("Virgil's sending thread woke up to %.1f ms late for the transmit latency of %.1f ms, so audio "
                     "to the network was dropped. %s; also %s.",
                     send_lag, tx_latency_ms_, raise.c_str(), busy));
+    // Name the cause when the thread's own timing tells it.
+    if (worst_send_call_ms_ > 1 && worst_send_call_ms_ >= worst_oversleep_ms_)
+      h.push_back(fmt("Sending a packet took up to %.1f ms: the computer's network stack held Virgil's sending thread "
+#if defined(__APPLE__)
+                      "(on a Mac usually Wi-Fi, AirDrop/AWDL or a network change: turn off AirDrop and Wi-Fi during a "
+                      "show, or set pause_awdl = true under [device])."
+#else
+                      "(Wi-Fi, a VPN or a network change: use wired Ethernet only during a show)."
+#endif
+                      , worst_send_call_ms_));
+    else if (worst_oversleep_ms_ > 1)
+      h.push_back(fmt("The sending thread woke up to %.1f ms later than it asked: the operating system's scheduler kept "
+                      "it waiting (another real-time program or a busy computer).",
+                      worst_oversleep_ms_));
   }
   if (sug_ready && sug.direction != TxLatencySuggestion::Direction::Keep && !(send_lag > 0))
     h.push_back(sug.text + " Set it in Settings; Dante receivers keep their own latency setting.");
@@ -574,6 +594,10 @@ std::string Diagnostics::json(int64_t now) const {
   j.kv("over_2ms", (unsigned long long)send_lag_over_[2]).kv("over_4ms", (unsigned long long)send_lag_over_[3]);
   j.end_obj();
   j.kv("worst_send_lag_ms", worst_send_lag_ms_);
+  j.key("send_thread_held").begin_obj();
+  j.kv("worst_send_call_ms", worst_send_call_ms_).kv("slow_sends", (unsigned long long)slow_sends_);
+  j.kv("worst_sleep_overshoot_ms", worst_oversleep_ms_).kv("late_sleeps", (unsigned long long)late_sleeps_);
+  j.end_obj();
   {
     const TxLatencySuggestion t = tx_suggestion_locked();
     j.key("tx_latency_suggestion").begin_obj();
@@ -634,6 +658,10 @@ std::string Diagnostics::report(int64_t now) const {
              send_lag_over_[3]);
   if (worst_send_lag_ms_ > 0)
     r += fmt("  worst late send %.1f ms (transmit latency %.1f ms)\n", worst_send_lag_ms_, tx_latency_ms_);
+  if (worst_send_call_ms_ > 0 || worst_oversleep_ms_ > 0)
+    r += fmt("  sending thread held: longest send() %.2f ms (%" PRIu64 " over 1 ms, network stack), longest sleep "
+             "overshoot %.2f ms (%" PRIu64 " over 1 ms, scheduler)\n",
+             worst_send_call_ms_, slow_sends_, worst_oversleep_ms_, late_sleeps_);
   {
     const TxLatencySuggestion t = tx_suggestion_locked();
     r += fmt("  transmit latency suggestion (tick %u us, %.0f s of sending, worst wakeup lag %.2f ms, %" PRIu64

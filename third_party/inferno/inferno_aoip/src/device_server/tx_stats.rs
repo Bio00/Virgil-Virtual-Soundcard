@@ -15,6 +15,14 @@ static LAG_OVER_1MS: AtomicU64 = AtomicU64::new(0);
 static LAG_OVER_2MS: AtomicU64 = AtomicU64::new(0);
 static LAG_OVER_4MS: AtomicU64 = AtomicU64::new(0);
 static RUNNING_WAKEUPS: AtomicU64 = AtomicU64::new(0);
+static MAX_SEND_NS: AtomicU64 = AtomicU64::new(0);
+static SLOW_SENDS: AtomicU64 = AtomicU64::new(0);
+static MAX_OVERSLEEP_NS: AtomicU64 = AtomicU64::new(0);
+static LATE_SLEEPS: AtomicU64 = AtomicU64::new(0);
+
+/// A send() or a sleep longer than this (beyond what was asked) is counted:
+/// at the low transmit latencies one such call is enough for a dropout.
+pub const SLOW_CALL_NS: u64 = 1_000_000;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TxStats {
@@ -43,6 +51,16 @@ pub struct TxStats {
   /// Wakeups that measured the lag of at least one running flow (packets
   /// were going out): tells "no lag" apart from "nothing was sent".
   pub running_wakeups: u64,
+  /// Longest single send() of a media packet since the previous take(), in
+  /// ns: the thread was held inside the kernel's network stack that long.
+  pub max_send_ns: u64,
+  /// send() calls that took longer than SLOW_CALL_NS (since start).
+  pub slow_sends: u64,
+  /// Longest overshoot of the thread's sleep (woke up later than asked)
+  /// since the previous take(), in ns: the scheduler kept it waiting.
+  pub max_oversleep_ns: u64,
+  /// Sleeps that overshot by more than SLOW_CALL_NS (since start).
+  pub late_sleeps: u64,
 }
 
 /// A running flow woke `lag_samples` late and skipped `dropped_samples`.
@@ -87,6 +105,22 @@ pub(crate) fn running_wakeup() {
   RUNNING_WAKEUPS.fetch_add(1, Ordering::Relaxed);
 }
 
+/// One send() of a media packet took `ns` (call for every packet).
+pub(crate) fn send_duration(ns: u64) {
+  MAX_SEND_NS.fetch_max(ns, Ordering::Relaxed);
+  if ns > SLOW_CALL_NS {
+    SLOW_SENDS.fetch_add(1, Ordering::Relaxed);
+  }
+}
+
+/// The thread woke up `ns` later than it asked to (call after every sleep).
+pub(crate) fn oversleep(ns: u64) {
+  MAX_OVERSLEEP_NS.fetch_max(ns, Ordering::Relaxed);
+  if ns > SLOW_CALL_NS {
+    LATE_SLEEPS.fetch_add(1, Ordering::Relaxed);
+  }
+}
+
 /// Totals since start; the `max_*` fields since the previous call.
 pub fn take() -> TxStats {
   TxStats {
@@ -101,6 +135,10 @@ pub fn take() -> TxStats {
     lag_over_2ms: LAG_OVER_2MS.load(Ordering::Relaxed),
     lag_over_4ms: LAG_OVER_4MS.load(Ordering::Relaxed),
     running_wakeups: RUNNING_WAKEUPS.load(Ordering::Relaxed),
+    max_send_ns: MAX_SEND_NS.swap(0, Ordering::Relaxed),
+    slow_sends: SLOW_SENDS.load(Ordering::Relaxed),
+    max_oversleep_ns: MAX_OVERSLEEP_NS.swap(0, Ordering::Relaxed),
+    late_sleeps: LATE_SLEEPS.load(Ordering::Relaxed),
   }
 }
 
@@ -130,6 +168,24 @@ mod tests {
     assert_eq!(after.send_errors - before.send_errors, 1);
     assert_eq!(after.running_wakeups - before.running_wakeups, 1);
     assert_eq!(take().max_lag_samples, 0); // reset by take()
+  }
+
+  #[test]
+  fn slow_sends_and_sleeps() {
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let before = take();
+    send_duration(20_000);
+    send_duration(SLOW_CALL_NS); // exactly the limit: not slow
+    send_duration(6_500_000);
+    oversleep(0);
+    oversleep(1_500_000);
+    let after = take();
+    assert_eq!(after.slow_sends - before.slow_sends, 1);
+    assert_eq!(after.max_send_ns, 6_500_000);
+    assert_eq!(after.late_sleeps - before.late_sleeps, 1);
+    assert_eq!(after.max_oversleep_ns, 1_500_000);
+    let again = take(); // maxima reset by take()
+    assert_eq!((again.max_send_ns, again.max_oversleep_ns), (0, 0));
   }
 
   #[test]
