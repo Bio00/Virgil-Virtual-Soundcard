@@ -88,12 +88,18 @@ double min_tx_latency_ms(const SettingsForm& f, unsigned tick_us);
 std::vector<std::string> tx_latency_presets(const SettingsForm& f, unsigned tick_us);
 std::string tx_latency_min_text(const SettingsForm& f, unsigned tick_us);
 // One-click presets in Settings. They only fill the form (Apply saves it):
+//  SuperLowLatency: 0.125 ms tick, 8-frame packets, 1 ms transmit / 0.5 ms
+//    receive latency, 1 ms output margin (the README's fastest measured
+//    setting; a quiet, fast Mac on a wired network, more CPU).
 //  LowLatency: 0.25 ms tick, 16-frame packets, 1.25 ms transmit / 1 ms
 //    receive latency, 2 ms output margin (wired network, pro audio apps).
+//  Balanced: 0.5 ms tick, 16-frame packets, 2.5 ms transmit / 2 ms receive
+//    latency, 3 ms output margin: about 1.4 ms of room for the sending
+//    thread to be held, between LowLatency (0.4 ms) and Standard (1.5 ms).
 //  WiFi: the README's Wi-Fi settings: 1 ms tick, standard packets, 20 ms
 //    both ways, the Wi-Fi clock filter, not clock leader, 10 ms margin.
 //  Standard: the defaults (4 ms both ways, as Dante Virtual Soundcard).
-enum class Preset { LowLatency, WiFi, Standard };
+enum class Preset { SuperLowLatency, LowLatency, Balanced, WiFi, Standard };
 void apply_preset(SettingsForm& f, Preset p);
 // Why f.tx_latency_ms cannot be saved at f.tick_us, or "".
 std::string tx_latency_problem(const SettingsForm& f);

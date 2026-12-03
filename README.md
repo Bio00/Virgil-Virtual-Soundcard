@@ -246,9 +246,18 @@ it):
 
 | Preset | Tick | Packets | Transmit / receive latency | Output margin | Wi-Fi clock filter |
 |---|---|---|---|---|---|
+| SuperLowLat | 0.125 ms | 8 frames | 1 / 0.5 ms | 1 ms | off |
 | LowLat mode | 0.25 ms | 16 frames | 1.25 / 1 ms | 2 ms | off |
-| Wi-Fi mode | 1 ms | standard | 20 / 20 ms | 10 ms | on (and not clock leader) |
+| Balanced | 0.5 ms | 16 frames | 2.5 / 2 ms | 3 ms | off |
 | Standard | 1 ms | standard | 4 / 4 ms | 10 ms | off |
+| Wi-Fi mode | 1 ms | standard | 20 / 20 ms | 10 ms | on (and not clock leader) |
+
+How much the sending thread may be held before audio to the network is
+dropped (the transmit latency above its minimum, plus the wake margin):
+about 0.46 ms with SuperLowLat, 0.42 ms with LowLat, 1.4 ms with Balanced
+and 1.5 ms with Standard. SuperLowLat is for a quiet, fast Mac on a wired
+network (and receivers that accept 8-frame packets); Balanced keeps most
+of LowLat's latency with room for a busy computer.
 
 **Updates:** *Check for Updates…* (app menu and menu bar icon, macOS) looks
 at the releases of the repository the build comes from

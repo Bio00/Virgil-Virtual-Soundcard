@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.3bio (2026-11-29)
+- **Two more presets in Settings:** *SuperLowLat* (0.125 ms tick, 8-frame packets, 1 ms transmit / 0.5 ms receive latency, 1 ms output margin) and *Balanced* (0.5 ms tick, 16-frame packets, 2.5 ms transmit / 2 ms receive latency, 3 ms output margin), in Virgil Control and the web panel. The presets are listed by latency.
+- **Web panel: LowLat could not be applied.** The panel took 1 ms as the wake margin for short packets too (the daemon takes 0.3 ms), so it showed a 1.83 ms minimum and refused LowLat's 1.25 ms. It now computes the minimum as the daemon does.
+
 ## 0.9.2bio (2026-11-27)
 - **Dropouts tell their cause.** The Dante sending thread now times every packet's `send()` and every sleep. A *tx lag ... dropout occurs!* line ends with the cause: *send() blocked X ms in the network stack* (the kernel held the thread: Wi-Fi, AirDrop/AWDL, a network change) or *the thread woke X ms late from sleep* (the scheduler). The diagnostics report and `/api/diagnostics` (`send_thread_held`) give the longest of each and how many took over 1 ms, and a hint names the cause.
 - **Audio Workgroups (experimental)** (macOS): *Audio threads in an Audio Workgroup* in Settings, `audio_workgroup = true` under `[device]`. The audio engine and the Dante sending and receiving threads each join their own Audio Workgroup interval and mark every cycle's start and deadline, as Apple advises for real-time threads with a cadence of their own (StageRack's audio threads get this from Core Audio). Off by default: compare the dropout log lines with and without it.

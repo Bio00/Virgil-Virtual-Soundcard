@@ -781,7 +781,8 @@ TEST(low_latency_from_settings_and_output_margin) {
 TEST(settings_presets_are_valid) {
   // Every preset, at every sample rate, gives a configuration the daemon accepts.
   const std::string conf = "[device]\nname = A\n[ptp]\nmaster_capable = true\n";
-  for (vc::Preset p : {vc::Preset::LowLatency, vc::Preset::WiFi, vc::Preset::Standard})
+  for (vc::Preset p : {vc::Preset::SuperLowLatency, vc::Preset::LowLatency, vc::Preset::Balanced, vc::Preset::WiFi,
+                       vc::Preset::Standard})
     for (int rate = 0; rate < 4; ++rate) {
       vc::SettingsForm f = vc::load_settings(conf, {});
       f.rate_index = rate;
@@ -794,6 +795,14 @@ TEST(settings_presets_are_valid) {
   vc::SettingsForm f = vc::load_settings(conf, {});
   vc::apply_preset(f, vc::Preset::LowLatency);
   CHECK(f.tick_us == 250 && f.tx_packet_frames == 16 && f.tx_latency_ms == "1.25" && f.output_margin_us == 2000);
+  vc::apply_preset(f, vc::Preset::SuperLowLatency);
+  CHECK(f.tick_us == 125 && f.tx_packet_frames == 8 && f.tx_latency_ms == "1" && f.rx_latency_ms == "0.5" &&
+        f.output_margin_us == 1000);
+  vc::apply_preset(f, vc::Preset::Balanced);
+  CHECK(f.tick_us == 500 && f.tx_packet_frames == 16 && f.tx_latency_ms == "2.5" && f.rx_latency_ms == "2" &&
+        f.output_margin_us == 3000);
+  // Ordered by latency: SuperLowLat < LowLat < Balanced < Standard.
+  CHECK(vc::min_tx_latency_ms(f, 500) < 2.5);
   vc::apply_preset(f, vc::Preset::WiFi);
   CHECK(f.wifi && !f.master_capable && f.rx_latency_ms == "20" && f.tx_packet_frames == 0 && f.tick_us == 1000);
   vc::apply_preset(f, vc::Preset::Standard);

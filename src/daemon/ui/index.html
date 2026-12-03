@@ -197,9 +197,11 @@ footer { color: var(--muted); font-size: 12px; text-align: center; }
     <div class="head"><h2 id="h-set">Settings</h2><span class="hint" id="cfgpath"></span></div>
     <div class="form">
       <div class="presets">Presets:
+        <button type="button" data-preset="superlowlat" title="0.125 ms tick, very short packets, 1 ms transmit / 0.5 ms receive latency, 1 ms output margin (a quiet, fast computer on a wired network; more CPU)">SuperLowLat</button>
         <button type="button" data-preset="lowlat" title="0.25 ms tick, short packets, 1.25 ms transmit / 1 ms receive latency, 2 ms output margin (wired network, pro audio apps)">LowLat mode</button>
-        <button type="button" data-preset="wifi" title="20 ms both ways, Wi-Fi clock filter, standard packets, 10 ms output margin">Wi-Fi mode</button>
-        <button type="button" data-preset="standard" title="The defaults: 4 ms both ways, 1 ms tick, standard packets, 10 ms output margin">Standard</button></div>
+        <button type="button" data-preset="balanced" title="0.5 ms tick, short packets, 2.5 ms transmit / 2 ms receive latency, 3 ms output margin (low latency with room for a busy computer)">Balanced</button>
+        <button type="button" data-preset="standard" title="The defaults: 4 ms both ways, 1 ms tick, standard packets, 10 ms output margin">Standard</button>
+        <button type="button" data-preset="wifi" title="20 ms both ways, Wi-Fi clock filter, standard packets, 10 ms output margin">Wi-Fi mode</button></div>
       <label>Device name<input id="f-name" data-key="name"></label>
       <label>Network interface<select id="f-interface" data-key="interface"></select></label>
       <label>Sample rate<select id="f-rate" data-key="sample_rate">
@@ -480,8 +482,11 @@ function minTxMs(tick) {
   const t = S.cfg || "";
   const frames = Number(getKey(t, "device", "tx_packet_frames")) || 0;
   const wm = Number(getKey(t, "device", "tx_wake_margin_us"));
-  const margin = wm >= 100 && wm <= 10000 ? wm : 1000;
-  if (!(frames >= 2 && frames <= 32)) return (2 * tick + 500 + margin) / 1000;
+  const short = frames >= 2 && frames <= 32;
+  // As virgil::Config::wake_margin_us(): automatic is 0.3 ms with short
+  // packets, 1 ms otherwise (the panel used 1 ms always and refused LowLat).
+  const margin = wm >= 100 && wm <= 10000 ? wm : short ? 300 : 1000;
+  if (!short) return (2 * tick + 500 + margin) / 1000;
   const rate = Number($("f-rate").value) || 48000;
   const packetUs = Math.ceil(frames * 1e6 / rate);
   return (tick + packetUs + 250 + margin) / 1000;
@@ -588,6 +593,10 @@ $("cfgtext").addEventListener("input", e => { S.cfg = e.target.value; fillFormFr
 // Presets (as Virgil Control's, vc::apply_preset): fill the form; Apply saves it.
 // null removes a key (its default).
 const PRESETS = {
+  superlowlat: { device: { tick_us: "125", tx_packet_frames: "8", tx_wake_margin_us: null, latency_us: "500",
+                           tx_latency_us: "1000", output_margin_us: "1000" }, ptp: { wifi: "false" } },
+  balanced: { device: { tick_us: "500", tx_packet_frames: "16", tx_wake_margin_us: null, latency_us: "2000",
+                        tx_latency_us: "2500", output_margin_us: "3000" }, ptp: { wifi: "false" } },
   lowlat: { device: { tick_us: "250", tx_packet_frames: "16", tx_wake_margin_us: null, latency_us: "1000",
                       tx_latency_us: "1250", output_margin_us: "2000" }, ptp: { wifi: "false" } },
   wifi: { device: { tick_us: "1000", tx_packet_frames: null, tx_wake_margin_us: null, latency_us: "20000",

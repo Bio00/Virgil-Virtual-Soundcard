@@ -150,6 +150,24 @@ std::string tx_latency_min_text(const SettingsForm& f, unsigned tick_us) {
 
 void apply_preset(SettingsForm& f, Preset p) {
   switch (p) {
+    case Preset::SuperLowLatency:
+      f.tick_us = 125;
+      f.tx_packet_frames = 8;
+      f.tx_wake_margin_us = 0;
+      f.rx_latency_ms = "0.5";
+      f.tx_latency_ms = "1";
+      f.output_margin_us = 1000;
+      f.wifi = false;
+      break;
+    case Preset::Balanced:
+      f.tick_us = 500;
+      f.tx_packet_frames = 16;
+      f.tx_wake_margin_us = 0;
+      f.rx_latency_ms = "2";
+      f.tx_latency_ms = "2.5";
+      f.output_margin_us = 3000;
+      f.wifi = false;
+      break;
     case Preset::LowLatency:
       f.tick_us = 250;
       f.tx_packet_frames = 16;

@@ -1058,17 +1058,25 @@ RemoteInfo parse_remote(const std::string& status_body) {
   const CGFloat kSettingsFieldWidth = 430;
   // One-click presets: they fill the form, Apply saves it (handlers are set
   // once the fields exist, below).
+  VCBlockTarget* superTarget = [[VCBlockTarget alloc] init];
   VCBlockTarget* lowTarget = [[VCBlockTarget alloc] init];
+  VCBlockTarget* balancedTarget = [[VCBlockTarget alloc] init];
   VCBlockTarget* wifiTarget = [[VCBlockTarget alloc] init];
   VCBlockTarget* stdTarget = [[VCBlockTarget alloc] init];
+  NSButton* superButton = [NSButton buttonWithTitle:@"SuperLowLat" target:superTarget action:@selector(fire:)];
   NSButton* lowButton = [NSButton buttonWithTitle:@"LowLat mode" target:lowTarget action:@selector(fire:)];
+  NSButton* balancedButton = [NSButton buttonWithTitle:@"Balanced" target:balancedTarget action:@selector(fire:)];
   NSButton* wifiButton = [NSButton buttonWithTitle:@"Wi-Fi mode" target:wifiTarget action:@selector(fire:)];
   NSButton* stdButton = [NSButton buttonWithTitle:@"Standard" target:stdTarget action:@selector(fire:)];
   lowButton.toolTip = @"0.25 ms tick, short packets, 1.25 ms transmit / 1 ms receive latency, 2 ms output margin "
                       @"(wired network, pro audio apps)";
+  superButton.toolTip = @"0.125 ms tick, very short packets, 1 ms transmit / 0.5 ms receive latency, 1 ms output "
+                        @"margin (a quiet, fast Mac on a wired network; more CPU)";
+  balancedButton.toolTip = @"0.5 ms tick, short packets, 2.5 ms transmit / 2 ms receive latency, 3 ms output margin "
+                           @"(low latency with room for a busy Mac)";
   wifiButton.toolTip = @"20 ms both ways, Wi-Fi clock filter, standard packets, 10 ms output margin";
   stdButton.toolTip = @"The defaults: 4 ms both ways, 1 ms tick, standard packets, 10 ms output margin";
-  NSStackView* presets = [NSStackView stackViewWithViews:@[ lowButton, wifiButton, stdButton ]];
+  NSStackView* presets = [NSStackView stackViewWithViews:@[ superButton, lowButton, balancedButton, stdButton, wifiButton ]];
   presets.spacing = 8;
   NSTextField* name = [NSTextField textFieldWithString:ns(f.name)];
   NSPopUpButton* iface = popup(f.iface_labels(), f.iface_index);
@@ -1302,8 +1310,14 @@ RemoteInfo parse_remote(const std::string& status_body) {
     txlChanged(txl.stringValue);
     err.stringValue = @"";
   };
+  superTarget.handler = ^(id) {
+    applyPreset(vc::Preset::SuperLowLatency);
+  };
   lowTarget.handler = ^(id) {
     applyPreset(vc::Preset::LowLatency);
+  };
+  balancedTarget.handler = ^(id) {
+    applyPreset(vc::Preset::Balanced);
   };
   wifiTarget.handler = ^(id) {
     applyPreset(vc::Preset::WiFi);
@@ -1311,7 +1325,7 @@ RemoteInfo parse_remote(const std::string& status_body) {
   stdTarget.handler = ^(id) {
     applyPreset(vc::Preset::Standard);
   };
-  self.settingsTargets = [self.settingsTargets arrayByAddingObjectsFromArray:@[ lowTarget, wifiTarget, stdTarget ]];
+  self.settingsTargets = [self.settingsTargets arrayByAddingObjectsFromArray:@[ superTarget, lowTarget, balancedTarget, wifiTarget, stdTarget ]];
   self.settingsProblem = ^std::string(void) {
     const vc::SettingsForm g = form();
     const std::string latency = vc::tx_latency_problem(g);
