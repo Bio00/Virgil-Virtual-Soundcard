@@ -21,6 +21,7 @@
 #include "config_model.h"
 #include "desktop_audio_settings.h"
 #include "diagnostics.h"
+#include "event_mode.h"
 #include "update_check.h"
 #include "diagnostics_model.h"
 #include "remote_auth.h"
@@ -962,6 +963,55 @@ TEST(control_conf_aliases_and_last_wins) {
   CHECK(format_config(d).find("audio_workgroup = true") != std::string::npos);
   w.audio_workgroup = false;
   CHECK(parse_config(vc::apply_settings(wg_on, w), &d, &err) && !d.audio_workgroup);
+  // Event mode: all off by default, nothing written until used, round trips.
+  CHECK(parse_config("[device]\n", &d, &err) && !d.event_mode && !d.event_no_default_route && !d.event_wifi_off &&
+        !d.event_pause_awdl);
+  CHECK(vc::apply_settings(t, g).find("[event]") == std::string::npos);
+  CHECK(!parse_config("[event]\nbogus = 1\n", &d, &err));
+  CHECK(!parse_config("[event]\nwifi_off = maybe\n", &d, &err));
+  vc::SettingsForm ev = g;
+  ev.event_mode = true;
+  ev.event_no_default_route = true;
+  ev.event_wifi_off = true;
+  const std::string ev_on = vc::apply_settings(t, ev);
+  CHECK(parse_config(ev_on, &d, &err) && d.event_mode && d.event_no_default_route && d.event_wifi_off &&
+        !d.event_pause_awdl);
+  const vc::SettingsForm evl = vc::load_settings(ev_on, {});
+  CHECK(evl.event_mode && evl.event_no_default_route && evl.event_wifi_off && !evl.event_pause_awdl);
+  CHECK(format_config(d).find("no_default_route = true") != std::string::npos);
+  ev.event_wifi_off = false;
+  CHECK(parse_config(vc::apply_settings(ev_on, ev), &d, &err) && d.event_mode && !d.event_wifi_off);
+  // Parsing what the guard acts on: only routes that leave by the Dante interface and have a router.
+  {
+    const std::string v4 =
+        "Routing tables\nInternet:\nDestination        Gateway            Flags               Netif Expire\n"
+        "default            10.0.100.11        UGScg                 en0       \n"
+        "default            10.0.200.1         UGScIg               en18       \n"
+        "10.0.200/24        link#13            UCS                  en18      !\n";
+    const auto r = virgil::event_parse_default_routes(v4, false, "en18");
+    CHECK(r.size() == 1 && r[0].gateway == "10.0.200.1" && r[0].scoped && !r[0].v6 && r[0].ifname == "en18");
+    const auto r0 = virgil::event_parse_default_routes(v4, false, "en0");
+    CHECK(r0.size() == 1 && r0[0].gateway == "10.0.100.11" && !r0[0].scoped);
+    CHECK(virgil::event_parse_default_routes(v4, false, "en5").empty());
+    CHECK(virgil::event_parse_default_routes(v4, false, "en18; reboot").empty());
+    const auto r6 = virgil::event_parse_default_routes("default  fe80::1%en18  UGcg  en18\n", true, "en18");
+    CHECK(r6.size() == 1 && r6[0].v6 && r6[0].gateway == "fe80::1%en18" && !r6[0].scoped);
+    CHECK(virgil::event_state_line(r[0]) == "route 4 1 en18 10.0.200.1");
+    CHECK(virgil::event_valid_ifname("en18") && virgil::event_valid_ifname("utun3") && !virgil::event_valid_ifname("en") &&
+          !virgil::event_valid_ifname("../en1") && !virgil::event_valid_ifname("en1 x"));
+    CHECK(virgil::event_valid_gateway("10.0.0.1") && virgil::event_valid_gateway("fe80::1%en0") &&
+          !virgil::event_valid_gateway("10.0.0.1;ls") && !virgil::event_valid_gateway("link#13"));
+    CHECK(virgil::event_parse_wifi_device("Hardware Port: Ethernet\nDevice: en7\n\nHardware Port: Wi-Fi\nDevice: en0\n") == "en0");
+    CHECK(virgil::event_parse_wifi_device("Hardware Port: Ethernet\nDevice: en7\n").empty());
+    CHECK(virgil::event_parse_wifi_on("Wi-Fi Power (en0): On\n") && !virgil::event_parse_wifi_on("Wi-Fi Power (en0): Off\n"));
+  }
+  // Remote clients cannot change event mode (it can cut the network).
+  {
+    std::string out, why;
+    CHECK(!virgil::resolve_posted_config(ev_on, t, false, &out, &why) && why.find("event mode") != std::string::npos);
+    CHECK(virgil::resolve_posted_config(ev_on, t, true, &out, &why));
+    CHECK(virgil::resolve_posted_config(ev_on, ev_on, false, &out, &why));
+  }
   {
     // The engine's helper: joins on this thread and runs cycles (macOS 11+).
     virgil::WorkInterval wi("virgil unit test");

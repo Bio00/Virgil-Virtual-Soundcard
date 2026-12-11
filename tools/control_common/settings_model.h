@@ -32,6 +32,11 @@ struct SettingsForm {
   bool wifi = false;  // [ptp] wifi: the clock filter for Wi-Fi networks
   // macOS: awdl0 (AirDrop, Sidecar...) kept off while Virgil runs ([device] pause_awdl).
   bool pause_awdl = false;
+  // macOS event mode ([event]): items applied while the engine runs.
+  bool event_mode = false;
+  bool event_pause_awdl = false;
+  bool event_no_default_route = false;
+  bool event_wifi_off = false;
   // macOS: real-time threads in their own Audio Workgroup ([device] audio_workgroup).
   bool audio_workgroup = false;
   // Web panel from other computers ([device] remote_access / remote_password).

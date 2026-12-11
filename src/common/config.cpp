@@ -95,7 +95,7 @@ bool parse_config(const std::string& text, Config* c, std::string* error) {
                              "route channels in Dante Controller instead");
         noted_flows = true;
       } else if (section != "device" && section != "ptp" && section != "network" &&
-                 section != "channel_names") {
+                 section != "channel_names" && section != "event") {
         return fail("unknown section [" + section + "]");
       }
       continue;
@@ -173,6 +173,12 @@ bool parse_config(const std::string& text, Config* c, std::string* error) {
       auto& v = tx ? c->tx_names : c->rx_names;
       if (v.size() < n) v.resize(n);
       v[n - 1] = val;
+    } else if (section == "event") {
+      if (key == "mode") { if (!need_bool(&c->event_mode)) return false; }
+      else if (key == "pause_awdl") { if (!need_bool(&c->event_pause_awdl)) return false; }
+      else if (key == "no_default_route") { if (!need_bool(&c->event_no_default_route)) return false; }
+      else if (key == "wifi_off") { if (!need_bool(&c->event_wifi_off)) return false; }
+      else return fail("unknown key '" + key + "'");
     } else if (section == "ptp") {
       if (key == "subdomain") c->ptp_subdomain = val;
       else if (key == "master_capable") { if (!need_bool(&c->ptp_master_capable)) return false; }
@@ -596,6 +602,12 @@ std::string format_config(const Config& c) {
   o << "\n[ptp]\nsubdomain = " << quoted(c.ptp_subdomain) << "\n";
   o << "master_capable = " << (c.ptp_master_capable ? "true" : "false") << "\n";
   if (c.ptp_wifi) o << "wifi = true\n";
+  if (c.event_mode || c.event_pause_awdl || c.event_no_default_route || c.event_wifi_off) {
+    o << "\n[event]\nmode = " << (c.event_mode ? "true" : "false") << "\n";
+    if (c.event_pause_awdl) o << "pause_awdl = true\n";
+    if (c.event_no_default_route) o << "no_default_route = true\n";
+    if (c.event_wifi_off) o << "wifi_off = true\n";
+  }
   bool names = false;
   for (int dir = 0; dir < 2; ++dir) {
     const auto& v = dir == 0 ? c.tx_names : c.rx_names;

@@ -437,6 +437,34 @@ diagnostics* gives the longest of each). For a show at low latency:
   turns it on again now and then; Virgil turns it off again within a
   second and logs it at most once a minute. If virgild ends abnormally
   awdl0 stays off until `sudo ifconfig awdl0 up` or a restart.
+- *Event mode* (Settings, tab *Event mode*; `[event]` in the
+  configuration; macOS): one switch and three items that are applied while
+  the audio engine runs and undone when it stops. All are off by default.
+  - *Pause AirDrop/AWDL*: as above.
+  - *No internet route out of the Dante network*: removes the default
+    routes (IPv4 and IPv6) that leave by the Dante interface, so background
+    programs (licence checks, updates, cloud sync) cannot send over it. The
+    subnet route stays: Dante audio, the clock and discovery keep working.
+    It needs a Dante network without a router in between; programs on that
+    cable then have no internet, so use another connection if you need one
+    (with Wi-Fi on, the Mac goes out by Wi-Fi). macOS puts the route back
+    now and then (a DHCP renewal, a router advertisement): Virgil removes it
+    again within five seconds.
+  - *Switch Wi-Fi off*: Wi-Fi is switched off and back on afterwards, only
+    if it was on, and not if Dante itself runs on Wi-Fi. It also cuts iPad
+    mixing apps that reach the console over Wi-Fi, and the remote web panel
+    when opened over Wi-Fi.
+  Nothing changes your saved network settings: only routes in the running
+  system and the Wi-Fi power state. Before changing anything Virgil writes
+  what to put back into `/Library/Application Support/Virgil/event-state`
+  (root only), and the next start of virgild, or `sudo virgild
+  --event-restore` (the uninstaller runs it), puts it back if the Mac
+  crashed. `virgild --event-dry-run -i en18` prints what it would do without
+  doing it. Event mode can only be changed on the Virgil computer itself,
+  not from the remote web panel. Quit programs you do not need yourself, and
+  keep anything that needs the internet during the show (iLok Cloud and
+  Waves licences, for one) on another connection: Virgil does not quit
+  programs.
 - *Audio threads in an Audio Workgroup* in Settings (`audio_workgroup =
   true` under `[device]`, experimental): the audio engine and the Dante
   threads each join their own Audio Workgroup interval and mark every

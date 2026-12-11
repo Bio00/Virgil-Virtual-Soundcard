@@ -119,3 +119,18 @@ master_capable = false
 # 1 s, realigning only for errors above 10 ms). Steadier over Wi-Fi, slower
 # to show as locked. "Wi-Fi network" in Virgil Control.
 # wifi = false
+
+# macOS event mode: with mode = true, the items below are applied while the
+# audio engine runs and undone when it stops (and at the next start, if the
+# Mac crashed). All are off by default.
+#[event]
+#mode = false
+# awdl0 off, as pause_awdl above.
+#pause_awdl = false
+# No default route out of the Dante interface: background programs cannot send
+# over it. Dante, PTP and mDNS on its subnet are not affected. Needs a Dante
+# network without a router in between.
+#no_default_route = false
+# Wi-Fi off (and back on afterwards, if it was on). Cuts iPad mixing apps on
+# Wi-Fi and the remote web panel when opened over Wi-Fi.
+#wifi_off = false

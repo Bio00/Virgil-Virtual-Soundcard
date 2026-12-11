@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- **macOS: event mode.** Settings has a new *Event mode* tab (`[event]` in the configuration): a switch and three items applied while the audio engine runs and undone when it stops: pause AirDrop/AWDL, no internet route out of the Dante network (the default routes of the Dante interface are removed so background programs cannot send over it; Dante, PTP and mDNS keep working), and Wi-Fi off. All off by default. What to undo is written to a root-only file first, so a crash is undone at the next start (`virgild --event-restore`, also run by the uninstaller); `virgild --event-dry-run` shows what would be done. Not changeable from the remote web panel. See README, *Live use*.
+
 ## 0.9.4bio (2026-12-11)
 - **macOS: new Settings window.** One tab per subject (audio and network, latency, clock and system, remote access); the old dialog was taller than a laptop screen and cut its buttons.
 - **Short receive latencies ask for short packets.** Virgil always asked a transmitter for its longest packets (32 frames, 0.67 ms), most of a 1 ms receive latency. Below 2 ms it now asks for at most a third of the latency (16 frames at 1 ms, 8 at 0.5 ms), within what the transmitter offers (`rx_short_packets = false` turns it off; the log says what was asked for). More packets per second at those latencies; nothing changes from 2 ms up. Not yet tried with Dante hardware.

@@ -15,6 +15,7 @@
 #include "virgil/shm.h"
 #include "virgil/shm_layout.h"
 #include "awdl.h"
+#include "event_mode.h"
 #include "sleep_guard.h"
 #include "control.h"
 #include "virgil/dante_bridge.h"
@@ -80,6 +81,8 @@ void usage() {
       "      --tx-latency US   Dante transmit latency in microseconds\n"
       "      --control-port N  web control panel port on 127.0.0.1 (0 = off; default 8480)\n"
       "      --status          print statistics of a running daemon and exit\n"
+      "      --event-dry-run   macOS: print what event mode would do, change nothing\n"
+      "      --event-restore   macOS: undo what event mode left after a crash, and exit\n"
       "      --log FILE        append log output to FILE\n"
 #if defined(_WIN32)
       "      --service         run under the Windows service control manager\n"
@@ -168,6 +171,7 @@ int run_daemon(virgil::DaemonContext& ctx, void (*on_started)()) {
 
   int rc = 0;
   virgil::AwdlGuard awdl;  // pause_awdl: awdl0 off while the engine runs
+  virgil::EventGuard event;  // [event]: routes and Wi-Fi kept away from Dante while the engine runs
   virgil::SleepGuard awake;  // prevent_idle_sleep: held while the engine runs
   while (!g_quit) {
     virgil::Config cfg;
@@ -235,7 +239,17 @@ int run_daemon(virgil::DaemonContext& ctx, void (*on_started)()) {
     // restart the audio engine rather than staying silent.
     int addr_gone_s = 0;
     while (!g_quit && !ctx.reload) {
-      awdl.enforce(engine && cfg.pause_awdl);
+      awdl.enforce(engine && (cfg.pause_awdl || (cfg.event_mode && cfg.event_pause_awdl)));
+      {
+        std::string event_if = cfg.interface;
+        if (engine && (cfg.event_mode && (cfg.event_no_default_route || cfg.event_wifi_off))) {
+          // The name of the interface the engine is bound to (the configured
+          // one may be an address, or empty for automatic).
+          for (const auto& i : virgil::list_interfaces())
+            if (i.addr == addr) event_if = i.name;
+        }
+        event.enforce(cfg, event_if, engine != nullptr);
+      }
       awake.enforce(engine && cfg.prevent_idle_sleep);
       wait_reload(1000000000LL);
       // The engine is bound to the address it started with. When that
@@ -482,7 +496,7 @@ void WINAPI service_main(DWORD, LPSTR*) {
 int main(int argc, char** argv) {
   virgil::Config& cfg = g_ctx.cfg;
   std::string config_path, iface_override, name_override, log_path;
-  bool free_run = false, do_status = false;
+  bool free_run = false, do_status = false, event_dry_run = false, event_restore = false;
   bool service = false;
   uint32_t latency = 0, tx_latency = 0;
   long control_port = -1;
@@ -506,6 +520,8 @@ int main(int argc, char** argv) {
     else if (a == "--control-port") control_port = std::strtol(next().c_str(), nullptr, 10);
     else if (a == "--service") service = true;
     else if (a == "--status") do_status = true;
+    else if (a == "--event-dry-run") event_dry_run = true;
+    else if (a == "--event-restore") event_restore = true;
     else if (a == "-v" || a == "--verbose") virgil::g_log_level = virgil::kLogDebug;
     else if (a == "-q" || a == "--quiet") virgil::g_log_level = virgil::kLogWarn;
     else if (a == "-h" || a == "--help") { usage(); return 0; }
@@ -532,6 +548,11 @@ int main(int argc, char** argv) {
       }
     }
     return status(sc.shm_name);
+  }
+
+  if (event_restore) {
+    virgil::EventGuard::recover();
+    return 0;
   }
 
   if (!log_path.empty()) {
@@ -574,6 +595,14 @@ int main(int argc, char** argv) {
   }
   if (control_port >= 0 && control_port <= 65535) cfg.control_port = uint32_t(control_port);
   g_ctx.config_path = config_path;
+
+  if (event_dry_run) {
+    std::fputs(virgil::EventGuard::describe(cfg, iface_override.empty() ? cfg.interface : iface_override).c_str(),
+               stdout);
+    return 0;
+  }
+  // A previous run that was killed may have left routes or Wi-Fi changed.
+  virgil::EventGuard::recover();
 
   for (const auto& n : cfg.notes) VIRGIL_LOG_WARN("config: %s", n.c_str());
 

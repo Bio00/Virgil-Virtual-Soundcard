@@ -233,6 +233,15 @@ footer { color: var(--muted); font-size: 12px; text-align: center; }
         Pause AirDrop/AWDL while Virgil runs (macOS; steadier at low latency)</label>
       <label class="check" title="The audio engine and the Dante threads each join their own Audio Workgroup interval, so macOS knows every cycle's deadline (fast cores, enough clock). Compare the dropout log with and without it."><input id="f-workgroup" type="checkbox" data-key="audio_workgroup" data-conv="bool">
         Audio threads in an Audio Workgroup (macOS, as Core Audio apps; experimental)</label>
+      <p class="sub" style="color:var(--muted);font-size:12.5px;margin:6px 0 0;grid-column:1/-1"><b>Event mode</b> (macOS): things kept away from the Dante network while Virgil runs, put back when it stops. Only changeable on this computer, not from a remote one.</p>
+      <label class="check" title="One switch for the group below. Applied when the audio engine starts, undone when it stops (and at the next start if the Mac crashed)."><input id="f-ev-mode" type="checkbox" data-key="mode" data-section="event" data-conv="bool">
+        Event mode: apply the items below while Virgil runs</label>
+      <label class="check" title="Keeps awdl0 off: AirDrop, AirPlay to nearby devices, Sidecar and Universal Control stop working meanwhile."><input id="f-ev-awdl" type="checkbox" data-key="pause_awdl" data-section="event" data-conv="bool">
+        Pause AirDrop/AWDL</label>
+      <label class="check" title="Removes the default routes that leave by the Dante interface, so background programs (licence checks, updates, cloud sync) cannot send over it. Dante, clock and discovery on its subnet keep working. Needs a Dante network without a router in between. Put back when Virgil stops."><input id="f-ev-route" type="checkbox" data-key="no_default_route" data-section="event" data-conv="bool">
+        No internet route out of the Dante network</label>
+      <label class="check" title="Turns Wi-Fi off while Virgil runs and back on afterwards (only if it was on). Not done if Dante itself runs on Wi-Fi. It also cuts iPad mixing apps on Wi-Fi and this panel when opened over Wi-Fi."><input id="f-ev-wifi" type="checkbox" data-key="wifi_off" data-section="event" data-conv="bool">
+        Switch Wi-Fi off</label>
       <label class="check"><input id="f-remote" type="checkbox" data-key="remote_access" data-conv="bool">
         Allow remote access: open this page from other computers (needs a password)</label>
       <label>Remote access password (8 or more characters)<input id="f-rpw" data-key="remote_password" type="password" autocomplete="new-password"></label>
@@ -469,10 +478,10 @@ function render(st) {
 }
 
 // ---------- settings form <-> config text ----------
-const FIELDS = ["f-name", "f-interface", "f-rate", "f-txch", "f-rxch", "f-lat", "f-txlat", "f-tick", "f-packet", "f-outmargin", "f-clock", "f-master", "f-wifi", "f-awdl", "f-workgroup", "f-remote", "f-rpw"];
+const FIELDS = ["f-name", "f-interface", "f-rate", "f-txch", "f-rxch", "f-lat", "f-txlat", "f-tick", "f-packet", "f-outmargin", "f-clock", "f-master", "f-wifi", "f-awdl", "f-workgroup", "f-ev-mode", "f-ev-awdl", "f-ev-route", "f-ev-wifi", "f-remote", "f-rpw"];
 const DEFAULTS = { sample_rate: "48000", clock: "ptp", latency_us: "4000", tx_latency_us: "4000", tick_us: "1000",
                    tx_packet_frames: "", output_margin_us: "",
-                   master_capable: "false", wifi: "false", pause_awdl: "false", audio_workgroup: "false", remote_access: "false", remote_password: "" };
+                   master_capable: "false", wifi: "false", pause_awdl: "false", audio_workgroup: "false", mode: "false", no_default_route: "false", wifi_off: "false", remote_access: "false", remote_password: "" };
 // Mixing tick: the smallest transmit latency is two ticks + 1.5 ms (3.5 ms at
 // 1 ms, 2.5 ms at 0.5 ms), as the daemon checks it. With tx_packet_frames
 // (low transmit latency, file only): one tick + one packet + 0.25 ms +

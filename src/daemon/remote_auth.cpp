@@ -194,6 +194,13 @@ bool resolve_posted_config(const std::string& posted, const std::string& current
       if (error) *error = "remote access and its password can only be changed on the Virgil computer itself";
       return false;
     }
+    // Event mode can cut the network (default route, Wi-Fi): only from here.
+    if (parse_config(text, &next, &ignored) &&
+        (next.event_mode != cur.event_mode || next.event_pause_awdl != cur.event_pause_awdl ||
+         next.event_no_default_route != cur.event_no_default_route || next.event_wifi_off != cur.event_wifi_off)) {
+      if (error) *error = "event mode can only be changed on the Virgil computer itself";
+      return false;
+    }
   }
   if (out) *out = text;
   return true;

@@ -101,6 +101,13 @@ struct Config {
   // Universal Control) off while Virgil runs, so its route changes and
   // channel hopping do not hold the Dante threads (see README, Live use).
   bool pause_awdl = false;
+  // macOS "event mode" ([event]): with event_mode on, the items below are
+  // applied while the audio engine runs and undone when it stops (see
+  // README, Live use). Each one is a separate switch; all are off by default.
+  bool event_mode = false;
+  bool event_pause_awdl = false;       // awdl0 off, as pause_awdl
+  bool event_no_default_route = false; // no internet route out of the Dante interface
+  bool event_wifi_off = false;         // Wi-Fi switched off (back on afterwards)
   // Below 2 ms receive latency, ask transmitters for packets that fit it
   // (16 frames at 1 ms) rather than their longest. false = the longest.
   bool rx_short_packets = true;

@@ -7,6 +7,10 @@ if [ "$(id -u)" != 0 ]; then
 	echo "run with sudo" >&2
 	exit 1
 fi
+# Put back what event mode may have changed (routes, Wi-Fi) before the daemon goes.
+if [ -x "/Library/Application Support/Virgil/virgild" ]; then
+	"/Library/Application Support/Virgil/virgild" --event-restore >/dev/null 2>&1 || true
+fi
 launchctl bootout system/org.virgil.virgild 2>/dev/null || \
 	launchctl unload /Library/LaunchDaemons/org.virgil.virgild.plist 2>/dev/null || true
 rm -f /Library/LaunchDaemons/org.virgil.virgild.plist

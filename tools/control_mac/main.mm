@@ -1214,6 +1214,33 @@ constexpr NSModalResponse kSettingsApply = 1, kSettingsCancel = 2, kSettingsName
     l.font = [NSFont systemFontOfSize:11];
     remoteInfo = l;
   }
+  // Event mode ([event]): things kept away from the Dante interface while Virgil runs.
+  auto evBox = [&](NSString* title, NSString* tip, bool on) {
+    NSButton* b = [NSButton checkboxWithTitle:title target:nil action:nil];
+    b.state = on ? NSControlStateValueOn : NSControlStateValueOff;
+    b.toolTip = tip;
+    return b;
+  };
+  NSButton* evMode = evBox(@"Event mode: apply the items below while Virgil runs", @"One switch for the whole group. "
+                           @"The items are applied when the audio engine starts and undone when it stops.",
+                           f.event_mode);
+  NSButton* evAwdl = evBox(@"Pause AirDrop/AWDL", @"Keeps awdl0 off: AirDrop, AirPlay to nearby devices, Sidecar and "
+                           @"Universal Control stop working meanwhile.", f.event_pause_awdl);
+  NSButton* evRoute = evBox(@"No internet route out of the Dante network",
+                            @"Removes the default routes that leave by the Dante interface, so background programs "
+                            @"cannot send over it. Dante, clock and discovery on its subnet keep working. Needs a "
+                            @"Dante network without a router in between. Put back when Virgil stops.",
+                            f.event_no_default_route);
+  NSButton* evWifi = evBox(@"Switch Wi-Fi off", @"Turns Wi-Fi off while Virgil runs and back on afterwards (only if "
+                           @"it was on). Not if Dante itself runs on Wi-Fi.", f.event_wifi_off);
+  NSTextField* evInfo = [NSTextField wrappingLabelWithString:
+      @"Everything here is undone when Virgil stops, and again at the next start if the Mac crashed. Nothing "
+      @"changes your saved network settings.\n\nWithout the route, programs on this cable (licence checks, "
+      @"updates, cloud sync) have no internet from it: use another connection if you need one. Switching Wi-Fi "
+      @"off also cuts iPad mixing apps on Wi-Fi and the remote web panel."];
+  evInfo.preferredMaxLayoutWidth = kSettingsFieldWidth;
+  evInfo.textColor = [NSColor secondaryLabelColor];
+  evInfo.font = [NSFont systemFontOfSize:11];
   NSTextField* err = [NSTextField wrappingLabelWithString:@""];
   err.preferredMaxLayoutWidth = kSettingsFieldWidth;
   err.textColor = color(vc::color::kBad);
@@ -1245,7 +1272,7 @@ constexpr NSModalResponse kSettingsApply = 1, kSettingsCancel = 2, kSettingsName
     sugBox.hidden = NO;
   }
 
-  NSArray<NSString*>* titles = @[ @"Audio & network", @"Latency", @"Clock & system", @"Remote access" ];
+  NSArray<NSString*>* titles = @[ @"Audio & network", @"Latency", @"Clock & system", @"Event mode", @"Remote access" ];
   NSArray<NSGridView*>* pages = @[
     page(@[
       @[ label(@"Name in Dante Controller:"), name ],
@@ -1267,6 +1294,13 @@ constexpr NSModalResponse kSettingsApply = 1, kSettingsCancel = 2, kSettingsName
       @[ none(), wifi ],
       @[ none(), awdl ],
       @[ none(), workgroup ],
+    ]),
+    page(@[
+      @[ none(), evMode ],
+      @[ none(), evAwdl ],
+      @[ none(), evRoute ],
+      @[ none(), evWifi ],
+      @[ none(), evInfo ],
     ]),
     page(@[
       @[ none(), remoteOn ],
@@ -1377,6 +1411,10 @@ constexpr NSModalResponse kSettingsApply = 1, kSettingsCancel = 2, kSettingsName
     g.wifi = wifi.state == NSControlStateValueOn;
     g.pause_awdl = awdl.state == NSControlStateValueOn;
     g.audio_workgroup = workgroup.state == NSControlStateValueOn;
+    g.event_mode = evMode.state == NSControlStateValueOn;
+    g.event_pause_awdl = evAwdl.state == NSControlStateValueOn;
+    g.event_no_default_route = evRoute.state == NSControlStateValueOn;
+    g.event_wifi_off = evWifi.state == NSControlStateValueOn;
     g.remote_access = remoteOn.state == NSControlStateValueOn;
     g.remote_password = password.stringValue.UTF8String ?: "";
     return g;

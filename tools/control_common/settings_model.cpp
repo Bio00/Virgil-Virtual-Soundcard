@@ -280,6 +280,10 @@ SettingsForm load_settings(const std::string& c, const std::vector<Interface>& a
   f.wifi = truthy(conf_get(c, "ptp", "wifi"));
   f.pause_awdl = truthy(conf_get(c, "device", "pause_awdl"));
   f.audio_workgroup = truthy(conf_get(c, "device", "audio_workgroup"));
+  f.event_mode = truthy(conf_get(c, "event", "mode"));
+  f.event_pause_awdl = truthy(conf_get(c, "event", "pause_awdl"));
+  f.event_no_default_route = truthy(conf_get(c, "event", "no_default_route"));
+  f.event_wifi_off = truthy(conf_get(c, "event", "wifi_off"));
   f.remote_access = truthy(conf_get(c, "device", "remote_access"));
   f.remote_password = conf_get(c, "device", "remote_password");
   return f;
@@ -315,6 +319,15 @@ std::string apply_settings(const std::string& conf, const SettingsForm& f) {
   // Written only when used, so files that never had it stay as they are.
   if (f.pause_awdl || !conf_get(conf, "device", "pause_awdl").empty())
     c = conf_set(c, "device", "pause_awdl", f.pause_awdl ? "true" : "false");
+  // [event]: the same, a key only once it is used.
+  {
+    const struct { const char* key; bool on; } ev[] = {{"mode", f.event_mode},
+                                                         {"pause_awdl", f.event_pause_awdl},
+                                                         {"no_default_route", f.event_no_default_route},
+                                                         {"wifi_off", f.event_wifi_off}};
+    for (const auto& e : ev)
+      if (e.on || !conf_get(conf, "event", e.key).empty()) c = conf_set(c, "event", e.key, e.on ? "true" : "false");
+  }
   if (f.audio_workgroup || !conf_get(conf, "device", "audio_workgroup").empty())
     c = conf_set(c, "device", "audio_workgroup", f.audio_workgroup ? "true" : "false");
   // Written only when used, so files that never had them stay as they are.
