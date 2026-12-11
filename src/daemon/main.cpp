@@ -34,6 +34,7 @@
 namespace {
 
 std::atomic<bool> g_quit{false};
+bool g_event_recovered = true;  // event mode: what a crashed run left was put back
 
 // Remote access only for a configuration the engine accepts (a password of
 // 8+ characters, no quotes): the panel was bound to every address, and took
@@ -172,6 +173,7 @@ int run_daemon(virgil::DaemonContext& ctx, void (*on_started)()) {
   int rc = 0;
   virgil::AwdlGuard awdl;  // pause_awdl: awdl0 off while the engine runs
   virgil::EventGuard event;  // [event]: routes and Wi-Fi kept away from Dante while the engine runs
+  event.set_recover_pending(!g_event_recovered);
   virgil::SleepGuard awake;  // prevent_idle_sleep: held while the engine runs
   while (!g_quit) {
     virgil::Config cfg;
@@ -551,8 +553,7 @@ int main(int argc, char** argv) {
   }
 
   if (event_restore) {
-    virgil::EventGuard::recover();
-    return 0;
+    return virgil::EventGuard::recover() ? 0 : 1;
   }
 
   if (!log_path.empty()) {
@@ -602,7 +603,7 @@ int main(int argc, char** argv) {
     return 0;
   }
   // A previous run that was killed may have left routes or Wi-Fi changed.
-  virgil::EventGuard::recover();
+  g_event_recovered = virgil::EventGuard::recover();
 
   for (const auto& n : cfg.notes) VIRGIL_LOG_WARN("config: %s", n.c_str());
 

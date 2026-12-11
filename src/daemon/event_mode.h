@@ -45,6 +45,8 @@ std::vector<EventRoute> event_parse_default_routes(const std::string& netstat_ou
 std::string event_parse_wifi_device(const std::string& ports_out);
 // "Wi-Fi Power (en0): On" -> true; anything else (Off, errors) -> false.
 bool event_parse_wifi_on(const std::string& power_out);
+// Is there a default route that is not tied to an interface (no I flag)?
+bool event_has_unscoped_default(const std::string& netstat_out);
 // The undo lines for a state file, and back (one item per line).
 std::string event_state_line(const EventRoute& r);
 std::string event_state_line_wifi(const std::string& device);
@@ -57,20 +59,24 @@ class EventGuard {
   // event_mode off, everything this guard changed is put back.
   void enforce(const Config& cfg, const std::string& ifname, bool active);
   // Puts back what a previous (crashed) virgild left in the state file.
-  static void recover();
+  // Returns false if some item could not be put back yet (kept in the file).
+  static bool recover();
+  void set_recover_pending(bool pending) { recover_pending_ = pending; }
   // What enforce() would do now, as text; changes nothing.
   static std::string describe(const Config& cfg, const std::string& ifname);
 
  private:
   void apply(const Config& cfg, const std::string& ifname);
   void release();
-  void save_state() const;
+  bool save_state() const;
 
   std::vector<EventRoute> removed_;   // routes this guard took out
   std::string wifi_device_;           // Wi-Fi this guard switched off
   bool wifi_failed_logged_ = false;
   bool route_failed_logged_ = false;
   bool offline_logged_ = false;
+  bool recover_pending_ = false;
+  long long next_recover_ms_ = 0;
   long long next_check_ms_ = 0;
   long long next_log_ms_ = 0;
   unsigned reraised_ = 0;

@@ -446,10 +446,14 @@ diagnostics* gives the longest of each). For a show at low latency:
     programs (licence checks, updates, cloud sync) cannot send over it. The
     subnet route stays: Dante audio, the clock and discovery keep working.
     It needs a Dante network without a router in between; programs on that
-    cable then have no internet, so use another connection if you need one
-    (with Wi-Fi on, the Mac goes out by Wi-Fi). macOS puts the route back
-    now and then (a DHCP renewal, a router advertisement): Virgil removes it
-    again within five seconds.
+    cable then have no internet. If the Dante adapter is the Mac's main
+    connection, Wi-Fi carries the internet only if it is above the adapter
+    in System Settings › Network › ⋯ › Set Service Order; otherwise the Mac
+    is offline until Virgil stops (the log says so). macOS puts the route
+    back now and then (a DHCP renewal, a router advertisement): Virgil
+    removes it again within about fifteen seconds. Every check runs two
+    `netstat` commands; if drops appear at regular intervals with event
+    mode on, switch this item off to rule it out.
   - *Switch Wi-Fi off*: Wi-Fi is switched off and back on afterwards, only
     if it was on, and not if Dante itself runs on Wi-Fi. It also cuts iPad
     mixing apps that reach the console over Wi-Fi, and the remote web panel

@@ -1236,8 +1236,9 @@ constexpr NSModalResponse kSettingsApply = 1, kSettingsCancel = 2, kSettingsName
   NSTextField* evInfo = [NSTextField wrappingLabelWithString:
       @"Everything here is undone when Virgil stops, and again at the next start if the Mac crashed. Nothing "
       @"changes your saved network settings.\n\nWithout the route, programs on this cable (licence checks, "
-      @"updates, cloud sync) have no internet from it: use another connection if you need one. Switching Wi-Fi "
-      @"off also cuts iPad mixing apps on Wi-Fi and the remote web panel."];
+      @"updates, cloud sync) have no internet from it. If the Dante adapter is your main connection, Wi-Fi "
+      @"carries the internet only when it is above the adapter in System Settings > Network > Set Service "
+      @"Order. Switching Wi-Fi off also cuts iPad mixing apps on Wi-Fi and the remote web panel."];
   evInfo.preferredMaxLayoutWidth = kSettingsFieldWidth;
   evInfo.textColor = [NSColor secondaryLabelColor];
   evInfo.font = [NSFont systemFontOfSize:11];

@@ -7,13 +7,14 @@ if [ "$(id -u)" != 0 ]; then
 	echo "run with sudo" >&2
 	exit 1
 fi
-# Put back what event mode may have changed (routes, Wi-Fi) before the daemon goes.
-if [ -x "/Library/Application Support/Virgil/virgild" ]; then
-	"/Library/Application Support/Virgil/virgild" --event-restore >/dev/null 2>&1 || true
-fi
 launchctl bootout system/org.virgil.virgild 2>/dev/null || \
 	launchctl unload /Library/LaunchDaemons/org.virgil.virgild.plist 2>/dev/null || true
 rm -f /Library/LaunchDaemons/org.virgil.virgild.plist
+# With the daemon stopped, put back what event mode may have changed (routes,
+# Wi-Fi) if it did not (a crash): the state file says what.
+if [ -x "/Library/Application Support/Virgil/virgild" ]; then
+	"/Library/Application Support/Virgil/virgild" --event-restore >/dev/null 2>&1 || true
+fi
 # Drop the application firewall entry the installer added (if any).
 if [ -x /usr/libexec/ApplicationFirewall/socketfilterfw ]; then
 	/usr/libexec/ApplicationFirewall/socketfilterfw --remove "/Library/Application Support/Virgil/virgild" >/dev/null 2>&1 || true

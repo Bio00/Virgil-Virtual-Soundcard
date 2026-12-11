@@ -996,6 +996,9 @@ TEST(control_conf_aliases_and_last_wins) {
     CHECK(virgil::event_parse_default_routes(v4, false, "en18; reboot").empty());
     const auto r6 = virgil::event_parse_default_routes("default  fe80::1%en18  UGcg  en18\n", true, "en18");
     CHECK(r6.size() == 1 && r6[0].v6 && r6[0].gateway == "fe80::1%en18" && !r6[0].scoped);
+    CHECK(virgil::event_has_unscoped_default(v4) &&
+          !virgil::event_has_unscoped_default("default  10.0.200.1  UGScIg  en18\n") &&
+          !virgil::event_has_unscoped_default("10.0.200/24  link#13  UCS  en18\n"));
     CHECK(virgil::event_state_line(r[0]) == "route 4 1 en18 10.0.200.1");
     CHECK(virgil::event_valid_ifname("en18") && virgil::event_valid_ifname("utun3") && !virgil::event_valid_ifname("en") &&
           !virgil::event_valid_ifname("../en1") && !virgil::event_valid_ifname("en1 x"));

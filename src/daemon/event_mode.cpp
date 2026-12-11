@@ -8,6 +8,9 @@
 
 #if defined(__APPLE__)
 #include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <net/if.h>
 #include <spawn.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -68,6 +71,17 @@ std::vector<EventRoute> event_parse_default_routes(const std::string& out, bool 
   return r;
 }
 
+bool event_has_unscoped_default(const std::string& out) {
+  std::istringstream is(out);
+  for (std::string line; std::getline(is, line);) {
+    const auto w = words(line);
+    if (w.size() >= 4 && w[0] == "default" && w[2].find('G') != std::string::npos &&
+        w[2].find('I') == std::string::npos)
+      return true;
+  }
+  return false;
+}
+
 std::string event_parse_wifi_device(const std::string& out) {
   std::istringstream is(out);
   bool wifi = false;
@@ -100,7 +114,9 @@ namespace {
 constexpr const char* kStateFile = "/Library/Application Support/Virgil/event-state";
 
 // Runs a program with a fixed path and an argument vector (never a shell),
-// returns its exit status (-1 if it could not run) and, if asked, its output.
+// returns its exit status (-1 if it could not run or took over 10 s) and, if
+// asked, its output. The child gets only stdin (/dev/null), stdout and
+// stderr: none of the daemon's sockets or files (POSIX_SPAWN_CLOEXEC_DEFAULT).
 int run(const char* path, const std::vector<std::string>& args, std::string* out = nullptr) {
   std::vector<char*> argv;
   argv.push_back(const_cast<char*>(path));
@@ -110,28 +126,48 @@ int run(const char* path, const std::vector<std::string>& args, std::string* out
   if (pipe(fds) != 0) return -1;
   posix_spawn_file_actions_t fa;
   posix_spawn_file_actions_init(&fa);
+  posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
   posix_spawn_file_actions_adddup2(&fa, fds[1], 1);
   posix_spawn_file_actions_adddup2(&fa, fds[1], 2);
-  posix_spawn_file_actions_addclose(&fa, fds[0]);
-  posix_spawn_file_actions_addclose(&fa, fds[1]);
+  posix_spawnattr_t attr;
+  posix_spawnattr_init(&attr);
+  posix_spawnattr_setflags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
   pid_t pid = 0;
-  const int rc = posix_spawn(&pid, path, &fa, nullptr, argv.data(), environ);
+  const int rc = posix_spawn(&pid, path, &fa, &attr, argv.data(), environ);
   posix_spawn_file_actions_destroy(&fa);
+  posix_spawnattr_destroy(&attr);
   close(fds[1]);
   if (rc != 0) {
     close(fds[0]);
     return -1;
   }
-  char buf[4096];
   std::string text;
-  ssize_t n;
-  while ((n = read(fds[0], buf, sizeof buf)) > 0)
+  const long long deadline = mono_ns() / 1000000 + 10000;
+  bool timed_out = false;
+  for (;;) {
+    const long long left = deadline - mono_ns() / 1000000;
+    if (left <= 0) {
+      timed_out = true;
+      break;
+    }
+    pollfd p = {fds[0], POLLIN, 0};
+    const int pr = poll(&p, 1, int(left));
+    if (pr < 0 && errno == EINTR) continue;
+    if (pr <= 0) {
+      timed_out = pr == 0;
+      break;
+    }
+    char buf[4096];
+    const ssize_t n = read(fds[0], buf, sizeof buf);
+    if (n <= 0) break;
     if (text.size() < (1u << 20)) text.append(buf, size_t(n));
+  }
   close(fds[0]);
+  if (timed_out) kill(pid, SIGKILL);
   int st = 0;
   waitpid(pid, &st, 0);
   if (out) *out = text;
-  return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+  return !timed_out && WIFEXITED(st) ? WEXITSTATUS(st) : -1;
 }
 
 std::vector<std::string> route_args(const char* verb, const EventRoute& r) {
@@ -168,22 +204,23 @@ long long now_ms() { return mono_ns() / 1000000; }
 
 }  // namespace
 
-void EventGuard::save_state() const {
+bool EventGuard::save_state() const {
   if (removed_.empty() && wifi_device_.empty()) {
     unlink(kStateFile);
-    return;
+    return true;
   }
   std::string text = "# virgild event mode: what to put back if virgild did not\n";
   for (const auto& r : removed_) text += event_state_line(r) + "\n";
   if (!wifi_device_.empty()) text += event_state_line_wifi(wifi_device_) + "\n";
   const std::string tmp = std::string(kStateFile) + ".new";
   const int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
-  if (fd < 0) return;
+  if (fd < 0) return false;
   const ssize_t w = write(fd, text.data(), text.size());
-  fsync(fd);
+  const bool synced = fsync(fd) == 0;
   close(fd);
-  if (w == ssize_t(text.size())) rename(tmp.c_str(), kStateFile);
-  else unlink(tmp.c_str());
+  if (w == ssize_t(text.size()) && synced && rename(tmp.c_str(), kStateFile) == 0) return true;
+  unlink(tmp.c_str());
+  return false;
 }
 
 void EventGuard::release() {
@@ -209,7 +246,7 @@ void EventGuard::release() {
 void EventGuard::apply(const Config& cfg, const std::string& ifname) {
   const long long now = now_ms();
   if (now < next_check_ms_) return;
-  next_check_ms_ = now + 5000;
+  next_check_ms_ = now + 15000;
   if (geteuid() != 0) {
     if (!route_failed_logged_)
       VIRGIL_LOG_WARN("event mode: needs root (virgild runs as root as a service); nothing changed");
@@ -226,7 +263,13 @@ void EventGuard::apply(const Config& cfg, const std::string& ifname) {
         if (k.v6 == r.v6 && k.scoped == r.scoped && k.gateway == r.gateway && k.ifname == r.ifname) known = true;
       if (!known) {
         removed_.push_back(r);
-        save_state();
+        if (!save_state()) {  // no way back on disk: do not change anything
+          removed_.pop_back();
+          if (!route_failed_logged_)
+            VIRGIL_LOG_WARN("event mode: could not write %s; the route is left as it is", kStateFile);
+          route_failed_logged_ = true;
+          continue;
+        }
       }
       const int rc = run("/sbin/route", route_args("delete", r));
       if (rc != 0) {
@@ -254,9 +297,12 @@ void EventGuard::apply(const Config& cfg, const std::string& ifname) {
     // Is the Mac left with no route to anywhere? Say so once, it is not an error.
     if (!offline_logged_ && !removed_.empty()) {
       std::string o;
-      const bool other = run("/usr/sbin/netstat", {"-rn", "-f", "inet"}, &o) == 0 &&
-                         o.find("\ndefault") != std::string::npos;
-      if (!other) VIRGIL_LOG_INFO("event mode: this Mac now has no default route: no internet until Virgil stops");
+      // A scoped default (flag I) is used only by programs bound to that
+      // interface: the Mac is offline unless an unscoped one is left.
+      const bool other = run("/usr/sbin/netstat", {"-rn", "-f", "inet"}, &o) == 0 && event_has_unscoped_default(o);
+      if (!other)
+        VIRGIL_LOG_INFO("event mode: this Mac now has no default route: no internet until Virgil stops (for Wi-Fi to "
+                        "carry it, Wi-Fi must be above the Dante adapter in the network service order)");
       offline_logged_ = true;
     }
   }
@@ -269,8 +315,11 @@ void EventGuard::apply(const Config& cfg, const std::string& ifname) {
       wifi_failed_logged_ = true;
     } else if (wifi_is_on(dev)) {
       wifi_device_ = dev;
-      save_state();
-      if (run("/usr/sbin/networksetup", {"-setairportpower", dev, "off"}) == 0) {
+      if (!save_state()) {
+        wifi_device_.clear();
+        if (!wifi_failed_logged_) VIRGIL_LOG_WARN("event mode: could not write %s; Wi-Fi is left on", kStateFile);
+        wifi_failed_logged_ = true;
+      } else if (run("/usr/sbin/networksetup", {"-setairportpower", dev, "off"}) == 0) {
         VIRGIL_LOG_INFO("event mode: Wi-Fi (%s) switched off while Virgil runs%s", dev.c_str(),
                         cfg.remote_access ? "; the remote web panel is not reachable over Wi-Fi meanwhile" : "");
       } else {
@@ -296,13 +345,17 @@ void EventGuard::enforce(const Config& cfg, const std::string& ifname, bool acti
   } else if (!removed_.empty() || !wifi_device_.empty()) {
     release();
     next_check_ms_ = 0;
+  } else if (recover_pending_ && now_ms() >= next_recover_ms_) {
+    recover_pending_ = !recover();
+    next_recover_ms_ = now_ms() + 30000;
   }
 }
 
-void EventGuard::recover() {
+bool EventGuard::recover() {
   std::ifstream f(kStateFile);
-  if (!f) return;
+  if (!f) return true;
   VIRGIL_LOG_WARN("event mode: undoing what a previous run left (%s)", kStateFile);
+  std::vector<std::string> failed;
   for (std::string line; std::getline(f, line);) {
     const auto w = words(line);
     if (w.size() == 5 && w[0] == "route" && (w[1] == "4" || w[1] == "6") && (w[2] == "0" || w[2] == "1") &&
@@ -312,12 +365,36 @@ void EventGuard::recover() {
       r.scoped = w[2] == "1";
       r.ifname = w[3];
       r.gateway = w[4];
+      // An adapter that is gone has nothing to put back.
+      if (if_nametoindex(r.ifname.c_str()) == 0) continue;
       run("/sbin/route", route_args("add", r));
+      bool back = false;  // added now, or it was already there
+      for (const auto& c : current_routes(r.ifname))
+        if (c.v6 == r.v6 && c.gateway == r.gateway) back = true;
+      if (!back) failed.push_back(line);
     } else if (w.size() == 2 && w[0] == "wifi" && event_valid_ifname(w[1])) {
-      run("/usr/sbin/networksetup", {"-setairportpower", w[1], "on"});
+      // Early at boot the Wi-Fi interface may not be there yet: keep the line.
+      if (run("/usr/sbin/networksetup", {"-setairportpower", w[1], "on"}) != 0 || !wifi_is_on(w[1]))
+        failed.push_back(line);
     }
   }
-  unlink(kStateFile);
+  f.close();
+  if (failed.empty()) {
+    unlink(kStateFile);
+    return true;
+  }
+  std::string text = "# virgild event mode: what to put back if virgild did not\n";
+  for (const auto& l : failed) text += l + "\n";
+  const std::string tmp = std::string(kStateFile) + ".new";
+  const int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+  if (fd >= 0) {
+    const bool ok = write(fd, text.data(), text.size()) == ssize_t(text.size());
+    fsync(fd);
+    close(fd);
+    if (!ok || rename(tmp.c_str(), kStateFile) != 0) unlink(tmp.c_str());
+  }
+  VIRGIL_LOG_WARN("event mode: %u item(s) could not be put back yet; retrying", unsigned(failed.size()));
+  return false;
 }
 
 std::string EventGuard::describe(const Config& cfg, const std::string& ifname) {
@@ -347,11 +424,11 @@ std::string EventGuard::describe(const Config& cfg, const std::string& ifname) {
 
 #else
 void EventGuard::enforce(const Config&, const std::string&, bool) {}
-void EventGuard::recover() {}
+bool EventGuard::recover() { return true; }
 std::string EventGuard::describe(const Config&, const std::string&) { return "event mode is for macOS only\n"; }
 void EventGuard::apply(const Config&, const std::string&) {}
 void EventGuard::release() {}
-void EventGuard::save_state() const {}
+bool EventGuard::save_state() const { return true; }
 #endif
 
 }  // namespace virgil
