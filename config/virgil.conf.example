@@ -52,7 +52,8 @@ tx_lead_us = 0
 # Real-time scheduling (Linux SCHED_FIFO priority / macOS time-constraint /
 # Windows MMCSS "Pro Audio"). Busy-wait this long before each tick.
 rt_priority = 80
-spin_us = 50
+# Default: 0 on macOS (it wakes on time without it), 50 elsewhere.
+#spin_us = 50
 lock_memory = true
 # ptp = follow the Dante clock leader (PTPv1, required for Dante);
 # free = local clock only (testing).
@@ -85,6 +86,10 @@ enabled = true
 # Universal Control) off while Virgil runs; turned back on when it stops.
 # Steadier Dante threads at low latency where many Apple devices are around.
 #pause_awdl = false
+# Below 2 ms receive latency ask transmitters for shorter packets.
+#rx_short_packets = true
+# macOS: no idle sleep while the audio engine runs.
+#prevent_idle_sleep = true
 # macOS (experimental): the audio engine and the Dante threads each join
 # their own Audio Workgroup interval, so the scheduler knows every cycle's
 # deadline, as for Core Audio apps' IO threads.

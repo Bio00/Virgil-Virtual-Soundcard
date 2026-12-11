@@ -254,6 +254,8 @@ void Diagnostics::reset(int64_t now) {
   worst_age_ms_ = 0;
   worst_send_lag_ms_ = 0;
   near_late_packets_ = 0;
+  rx_packets_ = early_packets_ = 0;
+  worst_lead_ms_ = 0;
   worst_stall_ms_ = 0;
   worst_wakeup_lag_ms_ = 0;
   for (auto& n : send_lag_over_) n = 0;
@@ -352,6 +354,9 @@ void Diagnostics::sample(const EngineCounters& c, const Config& cfg, int64_t now
     // arrived after its last copy was lost: that is the dropout.
     const double age = c.rx_max_age_samples * 1000.0 / rate;
     const uint64_t late = delta(c.rx_late_packets, prev_.rx_late_packets);
+    rx_packets_ += delta(c.rx_packets, prev_.rx_packets);
+    early_packets_ += delta(c.rx_early_packets, prev_.rx_early_packets);
+    worst_lead_ms_ = std::max(worst_lead_ms_, c.rx_max_lead_samples * 1000.0 / rate);
     if (late) {
       near_late_packets_ += late;
       worst_age_ms_ = std::max(worst_age_ms_, age);
@@ -456,6 +461,10 @@ std::vector<std::string> Diagnostics::hints_locked(int64_t now) const {
       default: break;
     }
   }
+  if (worst_lead_ms_ > 5)
+    h.push_back(fmt("A sender's audio is stamped %.1f ms ahead of Virgil's clock: the two are not on the same clock. "
+                    "Check in Dante Controller (Clock Status) that every device follows the same leader.",
+                    worst_lead_ms_));
   // Only when audio was actually lost: packets merely close to the limit
   // still played.
   if (net_late && age <= 0) age = worst_age_ms_;
@@ -587,6 +596,9 @@ std::string Diagnostics::json(int64_t now) const {
   j.kv("tx_latency_ms", tx_latency_ms_);
   j.kv("worst_network_age_ms", worst_age_ms_);
   j.kv("network_late_packets", (unsigned long long)near_late_packets_);  // close to the limit, still played
+  j.kv("network_packets", (unsigned long long)rx_packets_);
+  j.kv("network_early_packets", (unsigned long long)early_packets_);  // stamped ahead of our clock
+  j.kv("worst_network_lead_ms", worst_lead_ms_);
   j.kv("worst_stall_ms", worst_stall_ms_);
   j.kv("worst_send_wakeup_lag_ms", worst_wakeup_lag_ms_);
   j.key("send_wakeups_late").begin_obj();
@@ -649,6 +661,8 @@ std::string Diagnostics::report(int64_t now) const {
   if (near_late_packets_)
     r += fmt("  %" PRIu64 " network %s older than the receive latency, still played (close to the limit)\n",
              near_late_packets_, plural(near_late_packets_, "packet", "packets"));
+  r += fmt("  network packets received %" PRIu64 "; stamped ahead of Virgil's clock %" PRIu64 " (furthest %.1f ms)\n",
+           rx_packets_, early_packets_, worst_lead_ms_);
   if (worst_stall_ms_ > 0) r += fmt("  longest computer stall %.1f ms\n", worst_stall_ms_);
   if (worst_wakeup_lag_ms_ > 0 || send_lag_over_[0])
     r += fmt("  sending thread woke up late (not dropouts while under the transmit latency of %.1f ms): worst "

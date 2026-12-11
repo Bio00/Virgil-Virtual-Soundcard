@@ -48,6 +48,8 @@ typedef struct VgDanteRxStats {
   uint64_t missing_samples;  // samples per channel that never arrived
   uint64_t max_age_samples;  // oldest packet on arrival since the last call
   uint64_t recv_errors;      // flow socket receive errors and too-short packets
+  uint64_t early_packets;    // stamped ahead of our clock (sender not on the same clock)
+  uint64_t max_lead_samples; // furthest ahead since the last call
 } VgDanteRxStats;
 
 typedef struct VgDanteTxStats {
@@ -84,6 +86,9 @@ void vg_dante_set_version(unsigned major, unsigned minor, unsigned patch);
 // Whether the Dante network threads started from now on join their own
 // Audio Workgroup interval (macOS; elsewhere ignored).
 void vg_dante_set_audio_workgroup(uint32_t on);  // 0 = off
+// Whether receive flows requested from now on ask for packets that fit the
+// receive latency (0 = always the transmitter's longest).
+void vg_dante_set_rx_short_packets(uint32_t on);
 // Why the last vg_dante_start() failed (NULL if unknown).
 const char* vg_dante_last_error(void);
 // Publishes the PTP clock: ptp_ns = t + shift + (t - last_sync) * freq_scale,

@@ -26,7 +26,10 @@ mkdir -p /Library/Logs/Virgil
 # 319/320) and Dante control traffic for virgild: allow it. Off: leave it
 # alone. Never fails the install.
 FW=/usr/libexec/ApplicationFirewall/socketfilterfw
-VIRGILD=/usr/local/bin/virgild
+# Where virgild lived before: remove it and its firewall entry.
+[ -x "$FW" ] && "$FW" --remove /usr/local/bin/virgild >/dev/null 2>&1
+rm -f /usr/local/bin/virgild
+VIRGILD="$SUPPORT/virgild"
 if [ -x "$FW" ] && "$FW" --getglobalstate 2>/dev/null | grep -Eq 'enabled|State = [12]'; then
 	"$FW" --add "$VIRGILD" >/dev/null 2>&1 || true
 	"$FW" --unblockapp "$VIRGILD" >/dev/null 2>&1 || true

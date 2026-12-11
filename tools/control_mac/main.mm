@@ -358,6 +358,19 @@ RemoteInfo parse_remote(const std::string& status_body) {
 }
 @end
 
+// The settings window runs modally: its close button cancels.
+constexpr NSModalResponse kSettingsApply = 1, kSettingsCancel = 2, kSettingsNames = 3, kSettingsDiagnostics = 4,
+                          kSettingsConfig = 5;
+@interface VCSettingsCloser : NSObject <NSWindowDelegate>
+@end
+
+@implementation VCSettingsCloser
+- (BOOL)windowShouldClose:(NSWindow*)sender {
+  [NSApp stopModalWithCode:kSettingsCancel];
+  return NO;
+}
+@end
+
 @interface VCView : NSView
 @end
 
@@ -425,7 +438,7 @@ RemoteInfo parse_remote(const std::string& status_body) {
 @property BOOL busy;
 // The settings are being fetched, or the settings dialog is open (or saving).
 @property BOOL settingsLoading;
-@property(strong) NSAlert* settingsAlert;
+@property(strong) NSWindow* settingsWindow;
 @property(strong) NSTextField* settingsError;
 @property(copy) vc::SettingsForm (^settingsCollect)(void);  // the form's fields
 @property(copy) std::string (^settingsProblem)(void);  // why the form cannot be saved, or ""
@@ -587,7 +600,7 @@ RemoteInfo parse_remote(const std::string& status_body) {
   const SEL a = item.action;
   if (a == @selector(toggleRunning:)) return s.reachable && !self.busy;
   if (a == @selector(restartEngine:)) return s.reachable && s.state != "stopped" && !self.busy;
-  if (a == @selector(showSettings:)) return !self.busy || self.settingsAlert != nil;
+  if (a == @selector(showSettings:)) return !self.busy || self.settingsWindow != nil;
   return YES;
 }
 
@@ -951,10 +964,10 @@ RemoteInfo parse_remote(const std::string& status_body) {
 
 - (void)showSettings:(id)sender {
   // Already open: bring it forward (while it saves it is hidden; nothing to do).
-  if (self.settingsAlert) {
-    if (self.settingsAlert.window.visible) {
+  if (self.settingsWindow) {
+    if (self.settingsWindow.visible) {
       [NSApp activateIgnoringOtherApps:YES];
-      [self.settingsAlert.window makeKeyAndOrderFront:nil];
+      [self.settingsWindow makeKeyAndOrderFront:nil];
     }
     return;
   }
@@ -983,29 +996,26 @@ RemoteInfo parse_remote(const std::string& status_body) {
   });
 }
 
-// Runs the settings dialog again after a failed save (with the error shown),
+// Runs the settings window again after a failed save (with the error shown),
 // until it is applied or cancelled. The save itself runs off the main thread.
 - (void)runSettings {
-  NSAlert* a = self.settingsAlert;
+  NSWindow* w = self.settingsWindow;
   NSModalResponse response;
   for (;;) {
     [NSApp activateIgnoringOtherApps:YES];
-    response = [a runModal];
-    if (response != NSAlertFirstButtonReturn) break;
-    // Checked here (the daemon would refuse it too), keeping the dialog open.
+    response = [NSApp runModalForWindow:w];
+    if (response != kSettingsApply) break;
+    // Checked here (the daemon would refuse it too), keeping the window open.
     const std::string problem = self.settingsProblem ? self.settingsProblem() : std::string();
     if (problem.empty()) break;
     self.settingsError.stringValue = ns(problem);
   }
-  if (response != NSAlertFirstButtonReturn) {
-    self.settingsAlert = nil;
-    self.settingsError = nil;
-    self.settingsCollect = nil;
-    self.settingsProblem = nil;
-    self.settingsTargets = nil;
-    if (response == NSAlertThirdButtonReturn) [self showChannelNames:nil];
-    if (response == NSAlertThirdButtonReturn + 1) [self openDiagnostics:nil];
-    if (response == NSAlertThirdButtonReturn + 2) [self showConfigEditor:nil];
+  [w orderOut:nil];
+  if (response != kSettingsApply) {
+    [self forgetSettings];
+    if (response == kSettingsNames) [self showChannelNames:nil];
+    if (response == kSettingsDiagnostics) [self openDiagnostics:nil];
+    if (response == kSettingsConfig) [self showConfigEditor:nil];
     return;
   }
   const vc::SettingsForm form = self.settingsCollect();
@@ -1016,17 +1026,21 @@ RemoteInfo parse_remote(const std::string& status_body) {
     on_main(^{
       self.busy = NO;
       if (ok) {
-        self.settingsAlert = nil;
-        self.settingsError = nil;
-        self.settingsCollect = nil;
-        self.settingsProblem = nil;
-        self.settingsTargets = nil;
+        [self forgetSettings];
         return;
       }
       self.settingsError.stringValue = ns(e);
       [self runSettings];
     });
   });
+}
+
+- (void)forgetSettings {
+  self.settingsWindow = nil;
+  self.settingsError = nil;
+  self.settingsCollect = nil;
+  self.settingsProblem = nil;
+  self.settingsTargets = nil;
 }
 
 - (void)openSettings:(const std::string&)conf
@@ -1156,7 +1170,6 @@ RemoteInfo parse_remote(const std::string& status_body) {
   tick.action = @selector(fire:);
   packet.target = tickTarget;
   packet.action = @selector(fire:);
-  self.settingsTargets = @[ sugTarget, tickTarget, txlWatcher ];
   NSPopUpButton* clock =
       popup({"Follow the Dante clock leader (PTP)", "Local clock only (testing)"}, f.local_clock ? 1 : 0);
   NSButton* master = [NSButton checkboxWithTitle:@"Become clock leader when no Dante device provides one"
@@ -1174,7 +1187,7 @@ RemoteInfo parse_remote(const std::string& status_body) {
   awdl.toolTip = @"Keeps awdl0 off while Virgil runs: AirDrop, AirPlay to nearby devices, Sidecar and Universal "
                  @"Control stop working meanwhile. Turned back on when Virgil stops.";
   NSButton* workgroup =
-      [NSButton checkboxWithTitle:@"Audio threads in an Audio Workgroup (as Core Audio apps; experimental)"
+      [NSButton checkboxWithTitle:@"Audio threads in an Audio Workgroup (experimental)"
                            target:nil
                            action:nil];
   workgroup.state = f.audio_workgroup ? NSControlStateValueOn : NSControlStateValueOff;
@@ -1205,34 +1218,19 @@ RemoteInfo parse_remote(const std::string& status_body) {
   err.preferredMaxLayoutWidth = kSettingsFieldWidth;
   err.textColor = color(vc::color::kBad);
 
-  NSGridView* grid = [NSGridView gridViewWithViews:@[
-    @[ label(@"Presets:"), presets ],
-    @[ label(@"Name in Dante Controller:"), name ],
-    @[ label(@"Network interface:"), iface ],
-    @[ label(@"Sample rate:"), rate ],
-    @[ label(@"Channels out / in:"), ch ],
-    @[ label(@"Receive latency (ms):"), rxl ],
-    @[ txlLabel, txl ],
-    @[ label(@"Mixing tick:"), tick ],
-    @[ label(@"Network packets:"), packet ],
-    @[ label(@"Output margin (apps):"), outMargin ],
-    @[ [NSGridCell emptyContentView], sugBox ],
-    @[ label(@"Clock:"), clock ],
-    @[ [NSGridCell emptyContentView], master ],
-    @[ [NSGridCell emptyContentView], wifi ],
-    @[ [NSGridCell emptyContentView], awdl ],
-    @[ [NSGridCell emptyContentView], workgroup ],
-    @[ [NSGridCell emptyContentView], remoteOn ],
-    @[ label(@"Remote password:"), password ],
-    @[ [NSGridCell emptyContentView], remoteInfo ],
-    @[ [NSGridCell emptyContentView], err ],
-  ]];
-  grid.rowSpacing = 8;
-  grid.columnSpacing = 10;
-  [grid columnAtIndex:1].width = kSettingsFieldWidth;
-  grid.translatesAutoresizingMaskIntoConstraints = NO;
+  // One tab per subject, so the window stays short enough for any screen.
+  auto page = [&](NSArray<NSArray<NSView*>*>* rows) {
+    NSGridView* g = [NSGridView gridViewWithViews:rows];
+    g.rowSpacing = 10;
+    g.columnSpacing = 10;
+    [g columnAtIndex:0].width = 200;
+    [g columnAtIndex:1].width = kSettingsFieldWidth;
+    g.translatesAutoresizingMaskIntoConstraints = NO;
+    return g;
+  };
+  NSView* (^none)(void) = ^NSView* { return [NSGridCell emptyContentView]; };
 
-  // Size the dialog for the longest suggestion text (it changes with the
+  // Size the window for the longest suggestion text (it changes with the
   // tick chosen) and the note above 40 ms, then show the real ones.
   {
     const unsigned other = vc::tick_of_index(f, vc::tick_index(f) == 0 ? 1 : 0);
@@ -1247,27 +1245,118 @@ RemoteInfo parse_remote(const std::string& status_body) {
     sugBox.hidden = NO;
   }
 
-  NSAlert* a = [[NSAlert alloc] init];
-  a.messageText = @"Virgil Settings";
-  a.informativeText = @"Applying restarts the audio engine; connected apps stay attached if the format is unchanged.";
-  [a addButtonWithTitle:@"Apply"];
-  [a addButtonWithTitle:@"Cancel"];
-  [a addButtonWithTitle:@"Channel names…"];
-  [a addButtonWithTitle:@"Dropouts and diagnostics…"];
-  [a addButtonWithTitle:@"Edit configuration…"];
-  const NSSize fit = grid.fittingSize;
-  NSView* box = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, std::max<CGFloat>(520, std::ceil(fit.width)),
-                                                         std::ceil(fit.height) + 4)];
-  [box addSubview:grid];
-  [grid.leadingAnchor constraintEqualToAnchor:box.leadingAnchor].active = YES;
-  [grid.topAnchor constraintEqualToAnchor:box.topAnchor].active = YES;
-  a.accessoryView = box;
+  NSArray<NSString*>* titles = @[ @"Audio & network", @"Latency", @"Clock & system", @"Remote access" ];
+  NSArray<NSGridView*>* pages = @[
+    page(@[
+      @[ label(@"Name in Dante Controller:"), name ],
+      @[ label(@"Network interface:"), iface ],
+      @[ label(@"Sample rate:"), rate ],
+      @[ label(@"Channels out / in:"), ch ],
+    ]),
+    page(@[
+      @[ label(@"Receive latency (ms):"), rxl ],
+      @[ txlLabel, txl ],
+      @[ label(@"Mixing tick:"), tick ],
+      @[ label(@"Network packets:"), packet ],
+      @[ label(@"Output margin (apps):"), outMargin ],
+      @[ none(), sugBox ],
+    ]),
+    page(@[
+      @[ label(@"Clock:"), clock ],
+      @[ none(), master ],
+      @[ none(), wifi ],
+      @[ none(), awdl ],
+      @[ none(), workgroup ],
+    ]),
+    page(@[
+      @[ none(), remoteOn ],
+      @[ label(@"Remote password:"), password ],
+      @[ none(), remoteInfo ],
+    ]),
+  ];
+
+  NSTabView* tabs = [[NSTabView alloc] initWithFrame:NSZeroRect];
+  tabs.translatesAutoresizingMaskIntoConstraints = NO;
+  NSSize largest = NSZeroSize;
+  for (NSUInteger i = 0; i < pages.count; ++i) {
+    NSGridView* g = pages[i];
+    const NSSize fit = g.fittingSize;
+    largest.width = std::max(largest.width, std::ceil(fit.width));
+    largest.height = std::max(largest.height, std::ceil(fit.height));
+    NSView* holder = [[NSView alloc] initWithFrame:NSZeroRect];
+    [holder addSubview:g];
+    [g.leadingAnchor constraintEqualToAnchor:holder.leadingAnchor constant:12].active = YES;
+    [g.topAnchor constraintEqualToAnchor:holder.topAnchor constant:16].active = YES;
+    NSTabViewItem* item = [[NSTabViewItem alloc] initWithIdentifier:titles[i]];
+    item.label = titles[i];
+    item.view = holder;
+    [tabs addTabViewItem:item];
+  }
+  [tabs selectTabViewItemAtIndex:1];  // latency: what is changed most often
+  [tabs.widthAnchor constraintEqualToConstant:largest.width + 44].active = YES;
+  [tabs.heightAnchor constraintEqualToConstant:largest.height + 68].active = YES;
+
+  NSWindow* w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 700, 500)
+                                            styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
+                                              backing:NSBackingStoreBuffered
+                                                defer:NO];
+  w.title = @"Virgil Settings";
+  w.releasedWhenClosed = NO;
+  VCSettingsCloser* closer = [[VCSettingsCloser alloc] init];
+  w.delegate = closer;
+
+  NSMutableArray* targets = [NSMutableArray arrayWithObject:closer];
+  auto button = [&](NSString* title, NSModalResponse code, NSString* key) {
+    VCBlockTarget* t = [[VCBlockTarget alloc] init];
+    t.handler = ^(id) {
+      [NSApp stopModalWithCode:code];
+    };
+    [targets addObject:t];
+    NSButton* b = [NSButton buttonWithTitle:title target:t action:@selector(fire:)];
+    b.keyEquivalent = key;
+    return b;
+  };
+  NSButton* names = button(@"Channel names…", kSettingsNames, @"");
+  NSButton* diag = button(@"Diagnostics…", kSettingsDiagnostics, @"");
+  NSButton* edit = button(@"Edit configuration…", kSettingsConfig, @"");
+  NSButton* cancel = button(@"Cancel", kSettingsCancel, @"\033");
+  NSButton* apply = button(@"Apply", kSettingsApply, @"\r");
+  NSStackView* bottom = [NSStackView stackViewWithViews:@[]];
+  bottom.spacing = 8;
+  for (NSView* v in @[ names, diag, edit ]) [bottom addView:v inGravity:NSStackViewGravityLeading];
+  for (NSView* v in @[ cancel, apply ]) [bottom addView:v inGravity:NSStackViewGravityTrailing];
+
+  NSStackView* presetRow = [NSStackView stackViewWithViews:@[ [NSTextField labelWithString:@"Presets:"], presets ]];
+  presetRow.spacing = 10;
+  NSTextField* note = [NSTextField
+      labelWithString:@"Applying restarts the audio engine; connected apps stay attached if the format is unchanged."];
+  note.textColor = [NSColor secondaryLabelColor];
+  note.font = [NSFont systemFontOfSize:11];
+  err.preferredMaxLayoutWidth = largest.width + 44;
+
+  NSStackView* all = [NSStackView stackViewWithViews:@[ presetRow, tabs, err, note, bottom ]];
+  all.orientation = NSUserInterfaceLayoutOrientationVertical;
+  all.alignment = NSLayoutAttributeLeading;
+  all.spacing = 12;
+  all.edgeInsets = NSEdgeInsetsMake(18, 20, 18, 20);
+  all.translatesAutoresizingMaskIntoConstraints = NO;
+  [w.contentView addSubview:all];
+  [all.leadingAnchor constraintEqualToAnchor:w.contentView.leadingAnchor].active = YES;
+  [all.trailingAnchor constraintEqualToAnchor:w.contentView.trailingAnchor].active = YES;
+  [all.topAnchor constraintEqualToAnchor:w.contentView.topAnchor].active = YES;
+  [all.bottomAnchor constraintEqualToAnchor:w.contentView.bottomAnchor].active = YES;
+  [bottom.widthAnchor constraintEqualToAnchor:tabs.widthAnchor].active = YES;
+  [all.widthAnchor constraintEqualToConstant:largest.width + 44 + 40].active = YES;  // the same margin on both sides
+
   tickChanged();
   txlChanged(txl.stringValue);
-  if (@available(macOS 10.14, *)) a.window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+  if (@available(macOS 10.14, *)) w.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+  [w.contentView layoutSubtreeIfNeeded];
+  [w setContentSize:all.fittingSize];
+  [w center];
 
   const std::string base = conf;  // a copy: blocks would capture the reference itself
-  self.settingsAlert = a;
+  self.settingsWindow = w;
   self.settingsError = err;
   // The form as the fields have it now.
   vc::SettingsForm (^form)(void) = ^vc::SettingsForm(void) {
@@ -1325,7 +1414,10 @@ RemoteInfo parse_remote(const std::string& status_body) {
   stdTarget.handler = ^(id) {
     applyPreset(vc::Preset::Standard);
   };
-  self.settingsTargets = [self.settingsTargets arrayByAddingObjectsFromArray:@[ superTarget, lowTarget, balancedTarget, wifiTarget, stdTarget ]];
+  [targets addObjectsFromArray:@[
+    sugTarget, tickTarget, txlWatcher, superTarget, lowTarget, balancedTarget, wifiTarget, stdTarget
+  ]];
+  self.settingsTargets = targets;
   self.settingsProblem = ^std::string(void) {
     const vc::SettingsForm g = form();
     const std::string latency = vc::tx_latency_problem(g);

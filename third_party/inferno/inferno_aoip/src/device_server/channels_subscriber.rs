@@ -961,13 +961,19 @@ impl<P: ProxyToSamplesBuffer + Sync + Send + 'static, B: ChannelsBuffering<P>>
             let fpp_mtu_limit = (MAX_PAYLOAD_BYTES
               / (tx_channels.len() * (first.bits_per_sample as usize) / 8))
               .min(u16::MAX as usize) as u16;
+            let fpp_max = first.fpp_max.min(fpp_mtu_limit);
+            let fpp = if rx_short_packets() { rx_fpp(latency_samples, first.fpp_min, fpp_max) } else { fpp_max };
+            info!(
+              "asking {:?} for {fpp} frames per packet (offers {}-{fpp_max}, receive latency {latency_samples} samples)",
+              first.addr, first.fpp_min
+            );
             let handle = match control_client
               .request_flow(
                 &first.addr,
                 first.dbcp1,
                 sample_rate,
                 first.bits_per_sample,
-                first.fpp_max.min(fpp_mtu_limit), // TODO fpp selection, here we use max for lowest overhead
+                fpp,
                 &tx_channels,
                 port,
                 &flow_name,
@@ -1356,5 +1362,58 @@ impl<P: ProxyToSamplesBuffer + Sync + Send + 'static, B: ChannelsBuffering<P>>
       //*self.self_info.rx_channels[lci].friendly_name.write().unwrap_or_else(|e| e.into_inner()) = chst.local_channel_name;
       self.subscribe(lci, &chst.tx_channel_name, &chst.tx_hostname).await;
     }
+  }
+}
+
+/// Virgil patch: off ([device] rx_short_packets = false in Virgil) asks for
+/// the longest packets the transmitter offers, whatever the latency.
+static RX_SHORT_PACKETS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_rx_short_packets(on: bool) {
+  RX_SHORT_PACKETS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn rx_short_packets() -> bool {
+  RX_SHORT_PACKETS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Virgil patch: frames per packet to ask of a transmitter for a flow that
+/// plays `latency_samples` after its timestamps. A packet cannot leave before
+/// its last frame exists, so a long one eats the latency before it is on the
+/// wire: always asking for the longest (32 frames, 0.67 ms) left 0.33 ms of a
+/// 1 ms receive latency for the network and this computer. At most a third of
+/// the latency goes to packing, as a power of two (what Dante hardware asks
+/// for: 8, 16 or 32 frames), within what the transmitter offers. From 2 ms up
+/// (48 kHz) this is the longest packet, as before.
+fn rx_fpp(latency_samples: usize, fpp_min: u16, fpp_max: u16) -> u16 {
+  let max = fpp_max.max(1);
+  let min = fpp_min.clamp(1, max);
+  let budget = (latency_samples / 3).clamp(1, 1 << 14);
+  let power_of_two = 1usize << (usize::BITS - 1 - budget.leading_zeros());
+  (power_of_two as u16).clamp(min, max)
+}
+
+#[cfg(test)]
+mod rx_fpp_tests {
+  use super::rx_fpp;
+
+  #[test]
+  fn short_latencies_ask_for_short_packets() {
+    assert_eq!(rx_fpp(12, 2, 32), 4); // 0.25 ms at 48 kHz
+    assert_eq!(rx_fpp(24, 2, 32), 8); // 0.5 ms
+    assert_eq!(rx_fpp(48, 2, 32), 16); // 1 ms
+    assert_eq!(rx_fpp(96, 2, 32), 32); // 2 ms: the longest, as before
+    assert_eq!(rx_fpp(192, 2, 32), 32);
+    assert_eq!(rx_fpp(48000, 2, 32), 32);
+  }
+
+  #[test]
+  fn stays_within_what_the_transmitter_offers() {
+    assert_eq!(rx_fpp(24, 16, 32), 16); // it sends no shorter
+    assert_eq!(rx_fpp(48, 48, 48), 48); // a fixed size
+    assert_eq!(rx_fpp(192, 2, 8), 8);
+    assert_eq!(rx_fpp(0, 2, 32), 2);
+    assert_eq!(rx_fpp(48, 0, 0), 1);
+    assert_eq!(rx_fpp(48, 32, 16), 16); // min above max (MTU limit)
   }
 }

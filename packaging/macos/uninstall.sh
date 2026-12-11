@@ -12,9 +12,10 @@ launchctl bootout system/org.virgil.virgild 2>/dev/null || \
 rm -f /Library/LaunchDaemons/org.virgil.virgild.plist
 # Drop the application firewall entry the installer added (if any).
 if [ -x /usr/libexec/ApplicationFirewall/socketfilterfw ]; then
+	/usr/libexec/ApplicationFirewall/socketfilterfw --remove "/Library/Application Support/Virgil/virgild" >/dev/null 2>&1 || true
 	/usr/libexec/ApplicationFirewall/socketfilterfw --remove /usr/local/bin/virgild >/dev/null 2>&1 || true
 fi
-rm -f /usr/local/bin/virgild /usr/local/bin/virgil-latency-probe
+rm -f "/Library/Application Support/Virgil/virgild" /usr/local/bin/virgild /usr/local/bin/virgil-latency-probe
 rm -rf /Library/Audio/Plug-Ins/HAL/VirgilAudio.driver
 rm -rf "/Applications/Virgil Control.app"
 # Per-user "start at login" entries made by Virgil Control.

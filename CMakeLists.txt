@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(virgil VERSION 0.9.3 LANGUAGES C CXX)
+project(virgil VERSION 0.9.4 LANGUAGES C CXX)
 # Marks a patched build in the version Virgil shows (e.g. -DVIRGIL_VERSION_SUFFIX=-dcfix
 # shows 0.8.3-dcfix); the numeric version used by packages and bundles stays.
 # Defaults to the VIRGIL_BUILD_SUFFIX environment variable, so every platform's
@@ -90,11 +90,14 @@ if(WIN32)
   set(VIRGIL_ICON_SOURCES ${CMAKE_BINARY_DIR}/generated/virgil_icon.rc)
 endif()
 
-add_executable(virgild src/daemon/main.cpp src/daemon/awdl.cpp src/daemon/control.cpp src/daemon/diagnostics.cpp src/daemon/http_server.cpp src/daemon/remote_auth.cpp
+add_executable(virgild src/daemon/main.cpp src/daemon/awdl.cpp src/daemon/sleep_guard.cpp src/daemon/control.cpp src/daemon/diagnostics.cpp src/daemon/http_server.cpp src/daemon/remote_auth.cpp
                     ${VIRGIL_UI_HEADER} ${VIRGIL_ICON_SOURCES})
 target_include_directories(virgild PRIVATE ${CMAKE_BINARY_DIR}/generated)
 target_compile_definitions(virgild PRIVATE VIRGIL_VERSION="${VIRGIL_VERSION_STRING}")
 target_link_libraries(virgild PRIVATE virgil_net)
+if(APPLE)
+  target_link_libraries(virgild PRIVATE "-framework IOKit" "-framework CoreFoundation")
+endif()
 
 add_executable(virgil-latency-probe tools/virgil_latency_probe.cpp)
 target_link_libraries(virgil-latency-probe PRIVATE virgil_client)

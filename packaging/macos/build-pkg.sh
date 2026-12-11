@@ -26,7 +26,10 @@ support="$root/Library/Application Support/Virgil"
 mkdir -p "$root/usr/local/bin" "$root/Library/Audio/Plug-Ins/HAL" \
 	"$root/Library/LaunchDaemons" "$support" "$root/Applications"
 cp -R "$build/Virgil Control.app" "$root/Applications/"
-cp "$build/virgild" "$build/virgil-latency-probe" "$root/usr/local/bin/"
+# virgild runs as root: it goes in a folder only root can write. /usr/local/bin
+# often belongs to a user (Homebrew), who could then swap the daemon.
+cp "$build/virgild" "$support/virgild"
+cp "$build/virgil-latency-probe" "$root/usr/local/bin/"
 cp -R "$build/drivers/coreaudio/VirgilAudio.driver" "$root/Library/Audio/Plug-Ins/HAL/"
 cp packaging/macos/org.virgil.virgild.plist "$root/Library/LaunchDaemons/"
 cp packaging/virgil.conf "$support/virgil.conf.default"
@@ -36,12 +39,12 @@ chmod 755 packaging/macos/scripts/*
 
 if [ -n "${VIRGIL_CODESIGN_ID:-}" ]; then
 	codesign --force --options runtime --timestamp -s "$VIRGIL_CODESIGN_ID" \
-		"$root/usr/local/bin/virgild" "$root/usr/local/bin/virgil-latency-probe"
+		"$support/virgild" "$root/usr/local/bin/virgil-latency-probe"
 	codesign --force --options runtime --timestamp -s "$VIRGIL_CODESIGN_ID" \
 		"$root/Library/Audio/Plug-Ins/HAL/VirgilAudio.driver" "$root/Applications/Virgil Control.app"
 else
 	# Apple silicon refuses to load unsigned code; ad-hoc sign at least.
-	codesign --force -s - "$root/usr/local/bin/virgild" "$root/usr/local/bin/virgil-latency-probe"
+	codesign --force -s - "$support/virgild" "$root/usr/local/bin/virgil-latency-probe"
 	codesign --force -s - "$root/Library/Audio/Plug-Ins/HAL/VirgilAudio.driver"
 	codesign --force -s - "$root/Applications/Virgil Control.app"
 fi
@@ -75,7 +78,7 @@ fi
 # Portable zip: driver + daemon + Virgil Control.app in one folder.
 port="$stage/Virgil-$label-macos"
 mkdir -p "$port"
-cp "$root/usr/local/bin/virgild" "$root/usr/local/bin/virgil-latency-probe" "$port/"
+cp "$support/virgild" "$root/usr/local/bin/virgil-latency-probe" "$port/"
 cp -R "$root/Applications/Virgil Control.app" "$root/Library/Audio/Plug-Ins/HAL/VirgilAudio.driver" "$port/"
 cp packaging/virgil.conf "$port/virgil.conf"
 cp README.md LICENSE NOTICE.md config/virgil.conf.example packaging/portable/macos/START-HERE.txt "$port/"

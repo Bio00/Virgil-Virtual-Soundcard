@@ -132,6 +132,10 @@ class Diagnostics {
   double period_ms_ = 1, rx_latency_ms_ = 4, tx_latency_ms_ = 4;
   double worst_age_ms_ = 0;  // since reset
   uint64_t near_late_packets_ = 0;  // older than the receive latency, still played (since reset)
+  // Since reset: audio packets received, those stamped ahead of our clock and
+  // the furthest of them.
+  uint64_t rx_packets_ = 0, early_packets_ = 0;
+  double worst_lead_ms_ = 0;
   double worst_stall_ms_ = 0;  // since reset
   double worst_wakeup_lag_ms_ = 0;  // sending thread, late or not (since reset)
   uint64_t send_lag_over_[4] = {};  // wakeups later than 0.5 / 1 / 2 / 4 ms (since reset)

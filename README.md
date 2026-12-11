@@ -202,7 +202,7 @@ hardware timestamping, so expect a little more clock jitter than on a
 desktop; raise the latencies if you hear dropouts.
 
 **macOS:** if the macOS firewall is on, the `.pkg` allows incoming
-connections for `/usr/local/bin/virgild` (Dante clock and control traffic);
+connections for `/Library/Application Support/Virgil/virgild` (Dante clock and control traffic);
 with the firewall off it changes nothing, and `uninstall.sh` removes the
 entry again. With the portable zip, allow *virgild* when macOS asks. On first
 start Virgil Control asks to show notifications (service stopped, Dante clock
@@ -326,8 +326,8 @@ often Virgil moves audio between the apps and the network: *1 ms (default)* or
 minimum transmit latency 2.5 ms, so a fast computer can go down to 2.5–3 ms.
 The cost:
 
-* CPU: the engine wakes twice as often and busy-waits `spin_us` (50 us) before
-  each tick. Measured with `virgild` free-running (no Dante receiver, one
+* CPU: the engine wakes twice as often and busy-waits `spin_us` (50 us, 0 on
+  macOS) before each tick. Measured with `virgild` free-running (no Dante receiver, one
   playing app) on a 2.1 GHz Xeon VM: 8×8 channels about 3.3 % of one core at
   1 ms and 7 % at 0.5 ms; 64×64 about 5 % and 9 %.
 * Apps' margin: drivers write two ticks ahead (`tx_lead_us = 0`), 1 ms instead

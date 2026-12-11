@@ -11,6 +11,9 @@ static GAPS: AtomicU64 = AtomicU64::new(0);
 static MISSING_SAMPLES: AtomicU64 = AtomicU64::new(0);
 static MAX_AGE_SAMPLES: AtomicU64 = AtomicU64::new(0);
 static RECV_ERRORS: AtomicU64 = AtomicU64::new(0);
+static EARLY_PACKETS: AtomicU64 = AtomicU64::new(0);
+static MAX_LEAD_SAMPLES: AtomicU64 = AtomicU64::new(0);
+static LEAD_WARNED_AT: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RxStats {
@@ -27,6 +30,12 @@ pub struct RxStats {
   pub max_age_samples: u64,
   /// Receive errors on flow sockets and packets too short to be audio.
   pub recv_errors: u64,
+  /// Packets stamped ahead of this device's clock: the sender's clock and
+  /// ours disagree (a packet leaves after its first sample, never before).
+  pub early_packets: u64,
+  /// Furthest ahead of our clock a packet was stamped since the previous
+  /// take(), in samples.
+  pub max_lead_samples: u64,
 }
 
 pub(crate) fn packet(age_samples: Option<u64>, latency_samples: usize, sample_rate: u32) {
@@ -41,6 +50,23 @@ pub(crate) fn packet(age_samples: Option<u64>, latency_samples: usize, sample_ra
       LATE_PACKETS.fetch_add(1, Ordering::Relaxed);
     }
   }
+}
+
+/// A packet stamped `lead_samples` ahead of now (under a second: further off
+/// it is dropped before this). Returns true when a warning is due: more than
+/// 5 ms ahead, at most once every 10 s over all flows.
+pub(crate) fn early(lead_samples: u64, sample_rate: u32, uptime_s: u64) -> bool {
+  EARLY_PACKETS.fetch_add(1, Ordering::Relaxed);
+  MAX_LEAD_SAMPLES.fetch_max(lead_samples, Ordering::Relaxed);
+  if lead_samples <= sample_rate as u64 / 200 {
+    return false;
+  }
+  let last = LEAD_WARNED_AT.load(Ordering::Relaxed);
+  let due = last == 0 || uptime_s + 1 >= last + 10;
+  if due {
+    LEAD_WARNED_AT.store(uptime_s + 1, Ordering::Relaxed);
+  }
+  due
 }
 
 pub(crate) fn gap(samples: u64) {
@@ -127,6 +153,8 @@ pub fn take() -> RxStats {
     missing_samples: MISSING_SAMPLES.load(Ordering::Relaxed),
     max_age_samples: MAX_AGE_SAMPLES.swap(0, Ordering::Relaxed),
     recv_errors: RECV_ERRORS.load(Ordering::Relaxed),
+    early_packets: EARLY_PACKETS.load(Ordering::Relaxed),
+    max_lead_samples: MAX_LEAD_SAMPLES.swap(0, Ordering::Relaxed),
   }
 }
 
@@ -196,5 +224,13 @@ mod tests {
     assert_eq!(g.packet(80, 16, 48000, 4800), Some(16)); // new hole 48..80
     assert_eq!(g.packet(200_000, 16, 48000, 4800), Some(32)); // restart
     assert_eq!(g.packet(200_016, 16, 48000, 4800), None);
+  }
+
+  #[test]
+  fn packets_ahead_of_the_clock_warn_rarely() {
+    assert!(!early(48, 48000, 100)); // 1 ms ahead: counted only
+    assert!(early(2000, 48000, 100)); // 42 ms: warn
+    assert!(!early(2000, 48000, 105));
+    assert!(early(2000, 48000, 110));
   }
 }

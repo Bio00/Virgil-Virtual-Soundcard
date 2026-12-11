@@ -47,7 +47,15 @@ struct Config {
   uint32_t output_margin_us = 10000;
   uint32_t ring_frames = 0;        // 0 = auto
   int rt_priority = 80;
-  uint32_t spin_us = 50;
+  // Busy-wait before each tick. macOS wakes a time-constraint thread within
+  // microseconds, so there is nothing to wait out there (at a 0.25 ms tick,
+  // 50 us of spinning kept a fifth of a core busy).
+#if defined(__APPLE__)
+  static constexpr uint32_t kDefaultSpinUs = 0;
+#else
+  static constexpr uint32_t kDefaultSpinUs = 50;
+#endif
+  uint32_t spin_us = kDefaultSpinUs;
   bool lock_memory = true;
 
   std::string clock = "ptp";          // ptp | free
@@ -93,6 +101,12 @@ struct Config {
   // Universal Control) off while Virgil runs, so its route changes and
   // channel hopping do not hold the Dante threads (see README, Live use).
   bool pause_awdl = false;
+  // Below 2 ms receive latency, ask transmitters for packets that fit it
+  // (16 frames at 1 ms) rather than their longest. false = the longest.
+  bool rx_short_packets = true;
+  // macOS: hold a power assertion while the audio engine runs, so the Mac
+  // does not idle-sleep with Dante flows up and no app using the device.
+  bool prevent_idle_sleep = true;
   // macOS: the engine and Dante threads each join their own Audio Workgroup
   // interval, as Core Audio's IO threads are: the scheduler knows every
   // cycle's deadline (see README, Live use).

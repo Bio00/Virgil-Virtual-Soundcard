@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.4bio-PROVA (test build, 2026-12-08)
+- **macOS: new Settings window.** One tab per subject (audio and network, latency, clock and system, remote access); the old dialog was taller than a laptop screen and cut its buttons.
+- **Short receive latencies ask for short packets.** Virgil always asked a transmitter for its longest packets (32 frames, 0.67 ms), most of a 1 ms receive latency. Below 2 ms it now asks for at most a third of the latency (16 frames at 1 ms, 8 at 0.5 ms), within what the transmitter offers (`rx_short_packets = false` turns it off; the log says what was asked for). More packets per second at those latencies; nothing changes from 2 ms up. Not yet tried with Dante hardware.
+- **macOS: `virgild` moved to `/Library/Application Support/Virgil/`** (PROVA3). It runs as root, and in `/usr/local/bin` the owner of that folder (a user, with Homebrew) could replace it without a password. The installer removes the old copy.
+- **Audio stamped ahead of Virgil's clock is counted** (PROVA3): diagnostics give the packets received, how many were ahead and by how much; over 5 ms there is a hint and a log line. It means the sender is not on the same clock.
+- **Dante Virtual Soundcard receives from Virgil at low latency** (PROVA2): it asks for 60-frame packets whatever Virgil offers, and below about 2 ms receive latency Virgil refused them, so the subscription stayed red. Requests above 32 frames may now arrive up to 2 ms late (DVS buffers at least 4 ms).
+- **Older Dante hardware (original Brooklyn)** routes in both directions (from upstream 0.8.4 and 0.8.5).
+- **Receive flows stay up while their packets are dropped** (from upstream 0.8.6): packets stamped far from Virgil's clock sent no keepalives, so the transmitter ended the flow.
+- **macOS: no busy-wait before each tick** (`spin_us` now 0 by default there). At a 0.25 ms tick the engine used 20 % of a core with it, 2.4 % without.
+- **macOS: no idle sleep while the audio engine runs** (`prevent_idle_sleep`, on by default).
+
 ## 0.9.3bio (2026-11-29)
 - **Two more presets in Settings:** *SuperLowLat* (0.125 ms tick, 8-frame packets, 1 ms transmit / 0.5 ms receive latency, 1 ms output margin) and *Balanced* (0.5 ms tick, 16-frame packets, 2.5 ms transmit / 2 ms receive latency, 3 ms output margin), in Virgil Control and the web panel. The presets are listed by latency.
 - **Web panel: LowLat could not be applied.** The panel took 1 ms as the wake margin for short packets too (the daemon takes 0.3 ms), so it showed a 1.83 ms minimum and refused LowLat's 1.25 ms. It now computes the minimum as the daemon does.

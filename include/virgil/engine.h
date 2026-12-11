@@ -43,6 +43,7 @@ struct EngineCounters {
   uint64_t rx_lost_late_samples = 0;
   int64_t max_offset_ns = 0;   // largest |PTP offset| since the last sample
   uint64_t rx_packets = 0, rx_late_packets = 0, rx_gaps = 0, rx_missing_samples = 0;
+  uint64_t rx_early_packets = 0, rx_max_lead_samples = 0;  // stamped ahead of our clock
   // rx_late_packets: older than the receive latency on arrival (Inferno). The
   // engine's second copy usually still saves them: rx_lost_late_samples
   // counts what was actually lost.

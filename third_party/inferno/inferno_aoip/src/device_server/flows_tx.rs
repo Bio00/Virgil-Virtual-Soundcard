@@ -40,6 +40,19 @@ pub const FPP_MAX_ADVERTISED: u16 = 32;
 // refused.
 static TX_MAX_FPP: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(FPP_MAX_ADVERTISED);
 
+// Virgil patch: how late a packet longer than tx_max_fpp may arrive.
+// A request above FPP_MAX_ADVERTISED cannot come from a receiver that follows
+// what we advertise: Dante Virtual Soundcard asks for 60 frames whatever we
+// offer, and buffers at least 4 ms. Refusing it left the subscription red
+// for as long as Virgil's own receive latency was low.
+fn long_packet_budget_ns(fpp: usize, rx_latency_ns: u64) -> u64 {
+  if fpp > FPP_MAX_ADVERTISED as usize {
+    2_000_000
+  } else {
+    rx_latency_ns.min(4_000_000) / 2
+  }
+}
+
 /// Set the largest packet the device sends (clamped to FPP_MIN..=FPP_MAX_ADVERTISED; 0 = default).
 pub fn set_tx_max_fpp(frames: u16) {
   let v = if frames == 0 { FPP_MAX_ADVERTISED } else { frames.clamp(FPP_MIN, FPP_MAX_ADVERTISED) };
@@ -769,7 +782,7 @@ impl FlowsTransmitter {
       // preset) keep asking for it for a minute or more; refusing them left
       // the subscription red that long.
       let extra_ns = extra_delay_frames(fpp) as u64 * 1_000_000_000 / self.self_info.sample_rate.max(1) as u64;
-      let budget_ns = self.self_info.latency_ns.min(4_000_000) as u64 / 2;
+      let budget_ns = long_packet_budget_ns(fpp, self.self_info.latency_ns as u64);
       if extra_ns > budget_ns {
         return invalid(&format!(
           "{fpp} frames per packet: {} more than the {} this device sends, which would arrive {} us late (at most {} us)",
@@ -1134,6 +1147,16 @@ mod tests {
       assert_eq!((ts - 16) % 32, 0, "now {now}");
       assert!(ts > now && ts <= now + 32, "now {now} ts {ts}");
     }
+  }
+
+  #[test]
+  fn long_packets_from_virtual_soundcard_fit_the_budget() {
+    use super::long_packet_budget_ns;
+    // DVS asks for 60 frames while we send 16 at 1 ms receive latency: 916 us late.
+    assert!(long_packet_budget_ns(60, 1_000_000) >= 916_666);
+    // A receiver following our advertisement keeps the tight limit.
+    assert_eq!(long_packet_budget_ns(32, 1_000_000), 500_000);
+    assert_eq!(long_packet_budget_ns(32, 10_000_000), 2_000_000);
   }
 
   #[test]

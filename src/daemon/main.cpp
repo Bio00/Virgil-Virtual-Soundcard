@@ -15,6 +15,7 @@
 #include "virgil/shm.h"
 #include "virgil/shm_layout.h"
 #include "awdl.h"
+#include "sleep_guard.h"
 #include "control.h"
 #include "virgil/dante_bridge.h"
 
@@ -167,6 +168,7 @@ int run_daemon(virgil::DaemonContext& ctx, void (*on_started)()) {
 
   int rc = 0;
   virgil::AwdlGuard awdl;  // pause_awdl: awdl0 off while the engine runs
+  virgil::SleepGuard awake;  // prevent_idle_sleep: held while the engine runs
   while (!g_quit) {
     virgil::Config cfg;
     {
@@ -234,6 +236,7 @@ int run_daemon(virgil::DaemonContext& ctx, void (*on_started)()) {
     int addr_gone_s = 0;
     while (!g_quit && !ctx.reload) {
       awdl.enforce(engine && cfg.pause_awdl);
+      awake.enforce(engine && cfg.prevent_idle_sleep);
       wait_reload(1000000000LL);
       // The engine is bound to the address it started with. When that
       // address goes away (DHCP renewal, Wi-Fi joining another network, a
@@ -398,6 +401,8 @@ int run_daemon(virgil::DaemonContext& ctx, void (*on_started)()) {
       VIRGIL_LOG_INFO(g_quit ? "shutting down" : "stopping engine for reload");
       engine->stop();
       engine.reset();
+      // Waiting for the network comes next: the Mac may sleep meanwhile.
+      awake.enforce(false);
     }
 
     if (ctx.reload.exchange(false)) {

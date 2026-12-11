@@ -44,6 +44,7 @@ pub mod remote_config;
 pub(crate) mod settings;
 pub(crate) mod tx_multicasts;
 
+pub use channels_subscriber::set_rx_short_packets;
 pub use crate::common::{Clock, ClockDiff, Sample};
 pub use crate::media_clock::{MediaClock, RealTimeClockReceiver};
 pub use crate::ring_buffer::{new_owned, ExternalBufferParameters, PositionReportDestination, RBInput};

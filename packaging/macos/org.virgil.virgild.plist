@@ -7,7 +7,7 @@
 	<string>org.virgil.virgild</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/usr/local/bin/virgild</string>
+		<string>/Library/Application Support/Virgil/virgild</string>
 		<string>-c</string>
 		<string>/Library/Application Support/Virgil/virgil.conf</string>
 		<!-- virgild writes and rotates the log itself (5 MB, one old file

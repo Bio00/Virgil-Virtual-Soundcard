@@ -274,6 +274,7 @@ bool Engine::start(std::unique_ptr<ClockSource> clock) {
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
     vg_dante_set_audio_workgroup(cfg_.audio_workgroup ? 1 : 0);
+    vg_dante_set_rx_short_packets(cfg_.rx_short_packets ? 1 : 0);
     dante_ = vg_dante_start(&dc);
     if (!dante_) {
       const char* why = vg_dante_last_error();
@@ -828,6 +829,8 @@ EngineCounters Engine::counters() {
     c.rx_gaps = rs.gaps;
     c.rx_missing_samples = rs.missing_samples;
     c.rx_max_age_samples = rs.max_age_samples;
+    c.rx_early_packets = rs.early_packets;
+    c.rx_max_lead_samples = rs.max_lead_samples;
     VgDanteTxStats ts{};
     vg_dante_tx_stats(&ts);
     c.tx_late_wakeups = ts.late_wakeups;

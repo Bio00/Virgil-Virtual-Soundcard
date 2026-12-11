@@ -159,6 +159,8 @@ bool parse_config(const std::string& text, Config* c, std::string* error) {
       }
       else if (key == "enabled") { if (!need_bool(&c->enabled)) return false; }
       else if (key == "pause_awdl") { if (!need_bool(&c->pause_awdl)) return false; }
+      else if (key == "rx_short_packets") { if (!need_bool(&c->rx_short_packets)) return false; }
+      else if (key == "prevent_idle_sleep") { if (!need_bool(&c->prevent_idle_sleep)) return false; }
       else if (key == "audio_workgroup") { if (!need_bool(&c->audio_workgroup)) return false; }
       else if (key == "packet_time_us" || key == "sap") legacy();
       else return fail("unknown key '" + key + "'");
@@ -580,6 +582,8 @@ std::string format_config(const Config& c) {
   if (!c.enabled) o << "enabled = false\n";
   if (c.pause_awdl) o << "pause_awdl = true\n";
   if (c.audio_workgroup) o << "audio_workgroup = true\n";
+  if (!c.rx_short_packets) o << "rx_short_packets = false\n";
+  if (!c.prevent_idle_sleep) o << "prevent_idle_sleep = false\n";
   o << "control_port = " << c.control_port << "\n";
   if (c.remote_access) o << "remote_access = true\n";
   if (!c.remote_password.empty()) o << "remote_password = \"" << c.remote_password << "\"\n";
@@ -587,7 +591,7 @@ std::string format_config(const Config& c) {
   if (c.tx_lead_us) o << "tx_lead_us = " << c.tx_lead_us << "\n";
   if (c.output_margin_us != 10000) o << "output_margin_us = " << c.output_margin_us << "\n";
   o << "rt_priority = " << c.rt_priority << "\n";
-  o << "spin_us = " << c.spin_us << "\n";
+  if (c.spin_us != Config::kDefaultSpinUs) o << "spin_us = " << c.spin_us << "\n";
   o << "lock_memory = " << (c.lock_memory ? "true" : "false") << "\n";
   o << "\n[ptp]\nsubdomain = " << quoted(c.ptp_subdomain) << "\n";
   o << "master_capable = " << (c.ptp_master_capable ? "true" : "false") << "\n";

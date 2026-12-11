@@ -261,6 +261,13 @@ pub extern "C" fn vg_dante_set_audio_workgroup(on: u32) {
     inferno_aoip::utils::work_interval::set_enabled(on != 0);
 }
 
+/// Whether receive flows requested from now on ask for short packets at short
+/// latencies ([device] rx_short_packets).
+#[no_mangle]
+pub extern "C" fn vg_dante_set_rx_short_packets(on: u32) {
+    inferno_aoip::device_server::set_rx_short_packets(on != 0);
+}
+
 static LAST_ERROR: std::sync::Mutex<Option<CString>> = std::sync::Mutex::new(None);
 
 fn set_last_error(msg: &str) {
@@ -390,6 +397,8 @@ pub struct VgDanteRxStats {
     missing_samples: u64,
     max_age_samples: u64,
     recv_errors: u64,
+    early_packets: u64,
+    max_lead_samples: u64,
 }
 
 /// # Safety
@@ -405,6 +414,8 @@ pub unsafe extern "C" fn vg_dante_rx_stats(out: *mut VgDanteRxStats) {
             missing_samples: s.missing_samples,
             max_age_samples: s.max_age_samples,
             recv_errors: s.recv_errors,
+            early_packets: s.early_packets,
+            max_lead_samples: s.max_lead_samples,
         };
     }
 }
