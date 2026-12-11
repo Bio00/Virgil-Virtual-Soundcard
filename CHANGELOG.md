@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.4bio-PROVA (test build, 2026-12-08)
+## 0.9.4bio (2026-12-11)
 - **macOS: new Settings window.** One tab per subject (audio and network, latency, clock and system, remote access); the old dialog was taller than a laptop screen and cut its buttons.
 - **Short receive latencies ask for short packets.** Virgil always asked a transmitter for its longest packets (32 frames, 0.67 ms), most of a 1 ms receive latency. Below 2 ms it now asks for at most a third of the latency (16 frames at 1 ms, 8 at 0.5 ms), within what the transmitter offers (`rx_short_packets = false` turns it off; the log says what was asked for). More packets per second at those latencies; nothing changes from 2 ms up. Not yet tried with Dante hardware.
 - **macOS: `virgild` moved to `/Library/Application Support/Virgil/`** (PROVA3). It runs as root, and in `/usr/local/bin` the owner of that folder (a user, with Homebrew) could replace it without a password. The installer removes the old copy.
