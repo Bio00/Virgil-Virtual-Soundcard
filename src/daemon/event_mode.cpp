@@ -202,6 +202,29 @@ bool wifi_is_on(const std::string& dev) {
 
 long long now_ms() { return mono_ns() / 1000000; }
 
+bool has_route(const EventRoute& r) {
+  for (const auto& c : current_routes(r.ifname))
+    if (c.v6 == r.v6 && c.scoped == r.scoped && c.gateway == r.gateway) return true;
+  return false;
+}
+
+// Puts a default route back. True when nothing is left to do: the interface
+// has a default route of that kind again (ours, or a newer one from macOS),
+// or, for an unscoped one, another interface has taken its place. The routes
+// are read again: the exit status of /sbin/route is not relied on.
+bool restore_route(const EventRoute& r) {
+  run("/sbin/route", route_args("add", r));
+  for (const auto& c : current_routes(r.ifname))
+    if (c.v6 == r.v6 && c.scoped == r.scoped) return true;
+  if (r.scoped) return false;
+  std::string o;
+  return run("/usr/sbin/netstat", {"-rn", "-f", r.v6 ? "inet6" : "inet"}, &o) == 0 && event_has_unscoped_default(o);
+}
+
+bool restore_wifi(const std::string& dev) {
+  return run("/usr/sbin/networksetup", {"-setairportpower", dev, "on"}) == 0 && wifi_is_on(dev);
+}
+
 }  // namespace
 
 bool EventGuard::save_state() const {
@@ -223,22 +246,36 @@ bool EventGuard::save_state() const {
   return false;
 }
 
-void EventGuard::release() {
-  bool changed = false;
+void EventGuard::release_routes() {
+  std::vector<EventRoute> left;
   for (const auto& r : removed_) {
-    const int rc = run("/sbin/route", route_args("add", r));
-    VIRGIL_LOG_INFO("event mode: default route via %s put back (%s%s)", r.gateway.c_str(), r.v6 ? "IPv6" : "IPv4",
-                    rc == 0 ? "" : "; already there or refused");
-    changed = true;
+    // An adapter that is gone has nothing to put back.
+    if (if_nametoindex(r.ifname.c_str()) == 0) continue;
+    if (restore_route(r))
+      VIRGIL_LOG_INFO("event mode: default route via %s is back (%s)", r.gateway.c_str(), r.v6 ? "IPv6" : "IPv4");
+    else
+      left.push_back(r);
   }
-  removed_.clear();
-  if (!wifi_device_.empty()) {
-    const int rc = run("/usr/sbin/networksetup", {"-setairportpower", wifi_device_, "on"});
-    VIRGIL_LOG_INFO("event mode: Wi-Fi (%s) switched back on%s", wifi_device_.c_str(), rc == 0 ? "" : " (failed)");
-    wifi_device_.clear();
-    changed = true;
+  removed_.swap(left);
+  save_state();
+}
+
+void EventGuard::release_wifi() {
+  if (wifi_device_.empty() || !restore_wifi(wifi_device_)) return;
+  VIRGIL_LOG_INFO("event mode: Wi-Fi (%s) switched back on", wifi_device_.c_str());
+  wifi_device_.clear();
+  save_state();
+}
+
+void EventGuard::release() {
+  release_routes();
+  release_wifi();
+  if (!removed_.empty() || !wifi_device_.empty()) {
+    if (!release_failed_logged_) VIRGIL_LOG_WARN("event mode: not everything could be put back yet; retrying");
+    release_failed_logged_ = true;
+    return;
   }
-  if (changed) save_state();
+  release_failed_logged_ = false;
   offline_logged_ = false;
   reraised_ = 0;
 }
@@ -271,8 +308,8 @@ void EventGuard::apply(const Config& cfg, const std::string& ifname) {
           continue;
         }
       }
-      const int rc = run("/sbin/route", route_args("delete", r));
-      if (rc != 0) {
+      run("/sbin/route", route_args("delete", r));
+      if (has_route(r)) {
         if (!route_failed_logged_)
           VIRGIL_LOG_WARN("event mode: could not remove the %s default route via %s on %s", r.v6 ? "IPv6" : "IPv4",
                           r.gateway.c_str(), r.ifname.c_str());
@@ -329,32 +366,38 @@ void EventGuard::apply(const Config& cfg, const std::string& ifname) {
         wifi_failed_logged_ = true;
       }
     }  // already off: nothing to undo
-  } else if (!cfg.event_wifi_off && !wifi_device_.empty()) {
-    const std::string d = wifi_device_;
-    run("/usr/sbin/networksetup", {"-setairportpower", d, "on"});
-    VIRGIL_LOG_INFO("event mode: Wi-Fi (%s) switched back on", d.c_str());
-    wifi_device_.clear();
-    save_state();
+  } else if (!cfg.event_wifi_off) {
+    release_wifi();
   }
-  if (!cfg.event_no_default_route && !removed_.empty()) release();
+  if (!cfg.event_no_default_route && !removed_.empty()) release_routes();
 }
 
 void EventGuard::enforce(const Config& cfg, const std::string& ifname, bool active) {
+  // What a previous run left comes first: applying now would write the state
+  // file anew and forget it.
+  if (recover_pending_) {
+    if (now_ms() < next_recover_ms_) return;
+    recover_pending_ = !recover(next_recover_ms_ != 0);
+    next_recover_ms_ = now_ms() + 30000;
+    if (recover_pending_) return;
+  }
   if (active && cfg.event_mode) {
     apply(cfg, ifname);
-  } else if (!removed_.empty() || !wifi_device_.empty()) {
+  } else if ((!removed_.empty() || !wifi_device_.empty()) && now_ms() >= next_release_ms_) {
     release();
+    next_release_ms_ = removed_.empty() && wifi_device_.empty() ? 0 : now_ms() + 30000;
     next_check_ms_ = 0;
-  } else if (recover_pending_ && now_ms() >= next_recover_ms_) {
-    recover_pending_ = !recover();
-    next_recover_ms_ = now_ms() + 30000;
   }
 }
 
-bool EventGuard::recover() {
+bool EventGuard::recover(bool quiet) {
   std::ifstream f(kStateFile);
-  if (!f) return true;
-  VIRGIL_LOG_WARN("event mode: undoing what a previous run left (%s)", kStateFile);
+  if (!f) {
+    if (access(kStateFile, F_OK) != 0) return true;
+    if (!quiet) VIRGIL_LOG_WARN("event mode: cannot read %s (run as root)", kStateFile);
+    return false;
+  }
+  if (!quiet) VIRGIL_LOG_WARN("event mode: undoing what a previous run left (%s)", kStateFile);
   std::vector<std::string> failed;
   for (std::string line; std::getline(f, line);) {
     const auto w = words(line);
@@ -367,15 +410,10 @@ bool EventGuard::recover() {
       r.gateway = w[4];
       // An adapter that is gone has nothing to put back.
       if (if_nametoindex(r.ifname.c_str()) == 0) continue;
-      run("/sbin/route", route_args("add", r));
-      bool back = false;  // added now, or it was already there
-      for (const auto& c : current_routes(r.ifname))
-        if (c.v6 == r.v6 && c.gateway == r.gateway) back = true;
-      if (!back) failed.push_back(line);
+      if (!restore_route(r)) failed.push_back(line);
     } else if (w.size() == 2 && w[0] == "wifi" && event_valid_ifname(w[1])) {
       // Early at boot the Wi-Fi interface may not be there yet: keep the line.
-      if (run("/usr/sbin/networksetup", {"-setairportpower", w[1], "on"}) != 0 || !wifi_is_on(w[1]))
-        failed.push_back(line);
+      if (!restore_wifi(w[1])) failed.push_back(line);
     }
   }
   f.close();
@@ -393,7 +431,8 @@ bool EventGuard::recover() {
     close(fd);
     if (!ok || rename(tmp.c_str(), kStateFile) != 0) unlink(tmp.c_str());
   }
-  VIRGIL_LOG_WARN("event mode: %u item(s) could not be put back yet; retrying", unsigned(failed.size()));
+  if (!quiet)
+    VIRGIL_LOG_WARN("event mode: %u item(s) could not be put back yet; retrying", unsigned(failed.size()));
   return false;
 }
 
@@ -424,10 +463,12 @@ std::string EventGuard::describe(const Config& cfg, const std::string& ifname) {
 
 #else
 void EventGuard::enforce(const Config&, const std::string&, bool) {}
-bool EventGuard::recover() { return true; }
+bool EventGuard::recover(bool) { return true; }
 std::string EventGuard::describe(const Config&, const std::string&) { return "event mode is for macOS only\n"; }
 void EventGuard::apply(const Config&, const std::string&) {}
 void EventGuard::release() {}
+void EventGuard::release_routes() {}
+void EventGuard::release_wifi() {}
 bool EventGuard::save_state() const { return true; }
 #endif
 

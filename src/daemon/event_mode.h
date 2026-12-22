@@ -60,14 +60,18 @@ class EventGuard {
   void enforce(const Config& cfg, const std::string& ifname, bool active);
   // Puts back what a previous (crashed) virgild left in the state file.
   // Returns false if some item could not be put back yet (kept in the file).
-  static bool recover();
+  static bool recover(bool quiet = false);
   void set_recover_pending(bool pending) { recover_pending_ = pending; }
   // What enforce() would do now, as text; changes nothing.
   static std::string describe(const Config& cfg, const std::string& ifname);
 
  private:
   void apply(const Config& cfg, const std::string& ifname);
+  // Puts back what this guard changed; what cannot be put back yet is kept
+  // (here and in the state file) and tried again.
   void release();
+  void release_routes();
+  void release_wifi();
   bool save_state() const;
 
   std::vector<EventRoute> removed_;   // routes this guard took out
@@ -77,6 +81,8 @@ class EventGuard {
   bool offline_logged_ = false;
   bool recover_pending_ = false;
   long long next_recover_ms_ = 0;
+  long long next_release_ms_ = 0;
+  bool release_failed_logged_ = false;
   long long next_check_ms_ = 0;
   long long next_log_ms_ = 0;
   unsigned reraised_ = 0;
