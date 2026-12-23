@@ -128,3 +128,8 @@ Changes for Virgil:
     and the announced versions of Dante Virtual Soundcard 4.5.2. Layouts from
     its answers and from dstack (github.com/zbynekdrlik/dstack, MIT OR
     Apache-2.0) and netaudio (Unlicense).
+18. From Audbol/Virgil-Virtual-Soundcard 0.8.7 and 0.8.8 (new
+    `network_view.rs`, `lib.rs`, `searchfire/src/discovery.rs`,
+    `flows_tx.rs`, `util/net.rs`): a read-only scan of the Dante network
+    (devices and their receive channels) for the control panel, and a 1 MB
+    send buffer on transmit flow sockets.
