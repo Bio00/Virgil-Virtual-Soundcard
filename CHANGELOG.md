@@ -3,8 +3,8 @@
 ## Unreleased
 Improvements taken from [Audbol/Virgil-Virtual-Soundcard](https://github.com/Audbol/Virgil-Virtual-Soundcard) 0.8.6-0.9.0, keeping the Inferno engine of the bio builds. Not yet tried with Dante hardware.
 - **Dante network view** in the control panel and at `/api/network`: every Dante device on the network and what it receives from whom, as a wiring diagram. View only.
-- **Standard and Wi-Fi presets: the transmit latency is shared between the audio engine and the sending thread**, so a short stall of the engine no longer leaves a gap. No latency changes. SuperLowLat, LowLat and Balanced (short packets) behave as before. The transmit latency suggestion for the other settings checks both threads, with 0.5 ms of margin each instead of 1 ms.
-- Diagnostics report how long the audio engine works per tick.
+- **Wi-Fi mode (and custom latencies above 3 mixing ticks + 1 ms, without short packets): the transmit latency is shared between the audio engine and the sending thread**, so a short stall of the engine is less likely to leave a gap. No latency changes. The SuperLowLat, LowLat, Balanced and Standard presets behave as before. Without short packets the transmit latency suggestion now checks both threads, with 0.5 ms of margin each instead of 1 ms.
+- Diagnostics report how long the audio engine works per tick. A steady stream of dropped received packets is logged once a minute.
 - **Windows:** transmit sockets get a 1 MB send buffer (fewer dropped packets after a late wakeup); audio threads run at priority 26.
 - **Linux:** a clear message, and a one-click fix in the portable build, when clock sync cannot start for lack of rights.
 - Builds with the current ASIO SDK and on macOS 15.

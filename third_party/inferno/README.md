@@ -132,4 +132,5 @@ Changes for Virgil:
     `network_view.rs`, `lib.rs`, `searchfire/src/discovery.rs`,
     `flows_tx.rs`, `util/net.rs`): a read-only scan of the Dante network
     (devices and their receive channels) for the control panel, and a 1 MB
-    send buffer on transmit flow sockets.
+    send buffer on transmit flow sockets; in `flows_rx.rs`, a steady stream
+    of dropped packets is logged once a minute.
