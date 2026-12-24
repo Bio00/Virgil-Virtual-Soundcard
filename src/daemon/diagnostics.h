@@ -27,6 +27,9 @@ struct TxLatencyObservation {
   double worst_lag_ms = 0;   // worst sending-thread wakeup lag
   uint64_t late_sends = 0;   // wakeups after the transmit latency (audio dropped)
   double worst_late_ms = 0;  // worst of those
+  // Worst engine tick (wake-up lateness + its own work) while an app was
+  // attached: the engine needs send delay - one tick of slack for it.
+  double worst_engine_ms = 0;
   double current_ms = 4;     // transmit latency in use
   // Send delay and smallest transmit latency of the configuration observed
   // (0 = the classic ones for tick_us); fine: low-latency transmit mode
@@ -44,18 +47,27 @@ struct TxLatencySuggestion {
   double suggested_ms = 0;  // == current_ms unless Lower / Raise (0 while collecting)
   double min_ms = 0;        // smallest valid setting at this tick
   uint64_t late_sends = 0;
+  double worst_engine_ms = 0;
   double worst_lag_ms = 0;
   const char* confidence = "";  // "low" | "medium" | "high" ("" while collecting)
   std::string text;             // one sentence for the settings and the hints
 };
 constexpr double kTxSuggestNeededS = 30 * 60;  // only offered after this much sending
-constexpr double kTxSuggestMarginMs = 1.0;     // on top of the worst lag
+constexpr double kTxSuggestMarginMs = 0.5;     // on top of each thread's worst lateness
 constexpr double kTxSuggestFineMarginMs = 0.25;  // the same in low-latency transmit mode
 constexpr double kTxSuggestFineStepMs = 0.125;   // its rounding (otherwise 0.5 ms)
 constexpr double kTxSuggestMaxMs = 40.0;       // validate_config's maximum
 TxLatencySuggestion suggest_tx_latency(const TxLatencyObservation& o);
 const char* tx_suggestion_state_name(TxLatencySuggestion::State s);       // "collecting" | "ready"
 const char* tx_suggestion_direction_name(TxLatencySuggestion::Direction d);  // "keep" | "lower" | "raise"
+
+// Clock sync (PTP) could not start (Engine::clock_error: "permission" or
+// "in-use"): the command that fixes a refused permission on Linux (portable
+// folder: give virgild the right to use ports 319/320 and real-time
+// priority), or "" (other systems, other errors).
+std::string clock_fix_command(const std::string& clock_error);
+// The sentence for the report's suggestions and the event list.
+std::string clock_problem_text(const std::string& clock_error);
 
 class Diagnostics {
  public:
@@ -78,6 +90,9 @@ class Diagnostics {
   // A new engine (its counters start from zero).
   void engine_started(const Config& cfg, int64_t wall_ms);
   void note(Kind k, const std::string& text, int64_t wall_ms);
+  // The engine started without clock sync (Engine::clock_error, "" = fine):
+  // an event, and the first suggestion while it lasts.
+  void set_clock_problem(const std::string& clock_error, int64_t wall_ms);
   void reset(int64_t wall_ms);
 
   // JSON for /api/diagnostics.
@@ -137,6 +152,11 @@ class Diagnostics {
   uint64_t rx_packets_ = 0, early_packets_ = 0;
   double worst_lead_ms_ = 0;
   double worst_stall_ms_ = 0;  // since reset
+  std::string clock_problem_;  // clock_problem_text of the running engine, or ""
+  // The engine's own work per tick (since reset): worst, and sum / count
+  // for the mean.
+  double worst_work_ms_ = 0;
+  uint64_t work_ns_sum_ = 0, work_ticks_sum_ = 0;
   double worst_wakeup_lag_ms_ = 0;  // sending thread, late or not (since reset)
   uint64_t send_lag_over_[4] = {};  // wakeups later than 0.5 / 1 / 2 / 4 ms (since reset)
   int64_t last_stall_ms_ = 0;  // an engine stall was seen in this sample (wall ms)

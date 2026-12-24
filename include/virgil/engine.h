@@ -37,6 +37,11 @@ struct EngineCounters {
   // skipped ahead (audio paused) without realigning the drivers.
   uint64_t stalls = 0;
   int64_t max_late_ns = 0;     // latest tick wake-up since the last sample
+  // Time a tick spends working (mixing, copying), from its wake-up to its
+  // end: the engine's own share of a late tick. Worst since the last
+  // sample; sum and count cumulative (for the mean).
+  int64_t max_work_ns = 0;
+  uint64_t work_ns_total = 0, work_ticks = 0;
   uint64_t resyncs = 0;        // media clock realigned while running (clock steps)
   // Frames of received audio that Inferno wrote after the engine had handed
   // them to the apps for the last time: arrived too late and lost.
@@ -101,6 +106,9 @@ class Engine {
   std::string grandmaster() const { return clock_ ? clock_->grandmaster() : std::string(); }
   // The clock in use (a PtpClock when clock = ptp); null when stopped.
   const ClockSource* clock_source() const { return clock_.get(); }
+  // Why PTP could not start (PtpClock::start_error: "permission",
+  // "in-use"), "" when it runs or was not asked for.
+  const std::string& clock_error() const { return clock_error_; }
   bool dante_running() const { return dante_ != nullptr; }
   // First Dante control port in use (4440 = the standard ports).
   uint16_t control_port_base() const { return alt_port_ ? alt_port_ : 4440; }
@@ -149,6 +157,7 @@ class Engine {
 
   Config cfg_;
   uint32_t iface_ = 0;
+  std::string clock_error_;
   SharedMemory shm_own_;
   SharedMemory* shm_ext_ = nullptr;
   SharedMemory& shm() { return shm_ext_ ? *shm_ext_ : shm_own_; }
@@ -185,6 +194,8 @@ class Engine {
   std::atomic<uint64_t> overdue_episodes_{0};
   std::atomic<uint64_t> stalls_{0};
   std::atomic<int64_t> max_late_ns_{0};
+  std::atomic<int64_t> max_work_ns_{0};
+  std::atomic<uint64_t> work_ns_total_{0}, work_ticks_{0};
   std::atomic<uint64_t> rx_lost_late_{0};
   std::atomic<int64_t> max_offset_ns_{0};
   std::array<std::atomic<uint64_t>, kMaxTxClients> underrun_ticks_{};

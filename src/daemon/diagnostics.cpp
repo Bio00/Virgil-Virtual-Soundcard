@@ -9,6 +9,10 @@
 
 #include "json.h"
 
+#if defined(__linux__)
+#include <unistd.h>
+#endif
+
 namespace virgil {
 
 namespace {
@@ -69,6 +73,47 @@ const char* tx_suggestion_direction_name(TxLatencySuggestion::Direction d) {
   }
 }
 
+std::string clock_fix_command(const std::string& clock_error) {
+#if defined(__linux__)
+  if (clock_error != "permission") return std::string();
+  char buf[4096];
+  const ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
+  if (n <= 0) return std::string();
+  const std::string exe(buf, size_t(n));
+  // Installed packages run virgild as a root service: there the service
+  // itself was started some other way.
+  if (exe.rfind("/usr/", 0) == 0) return "sudo systemctl restart virgild";
+  std::string quoted = "'";
+  for (char ch : exe) quoted += ch == '\'' ? std::string("'\\''") : std::string(1, ch);
+  quoted += "'";
+  return "sudo setcap cap_net_bind_service,cap_sys_nice+ep " + quoted;
+#else
+  (void)clock_error;
+  return std::string();
+#endif
+}
+
+std::string clock_problem_text(const std::string& clock_error) {
+  if (clock_error.empty()) return std::string();
+  std::string t = "Not synced to the Dante network: clock sync (PTP) could not start, ";
+  if (clock_error == "permission") {
+    t += "because this computer did not let Virgil use UDP ports 319 and 320. Dante devices do not sync with "
+         "Virgil and the audio it receives is dropped.";
+    const std::string fix = clock_fix_command(clock_error);
+    if (fix.rfind("sudo setcap", 0) == 0)
+      t += " Allow it once, in a terminal: " + fix +
+           " (then restart Virgil), or install the .deb / .rpm package, which runs Virgil as a system service.";
+    else if (!fix.empty())
+      t += " Restart the service: " + fix + ".";
+    else
+      t += " Run Virgil with administrator rights.";
+  } else {
+    t += "because another program uses UDP ports 319 and 320 (PTP software such as ptp4l, or another "
+         "Virgil or Inferno). Close it and restart Virgil.";
+  }
+  return t;
+}
+
 TxLatencySuggestion suggest_tx_latency(const TxLatencyObservation& o) {
   using S = TxLatencySuggestion;
   S r;
@@ -84,6 +129,7 @@ TxLatencySuggestion suggest_tx_latency(const TxLatencyObservation& o) {
   r.min_ms = (o.min_us ? o.min_us : c.min_tx_latency_us()) / 1000.0;
   r.late_sends = o.late_sends;
   r.worst_lag_ms = o.worst_lag_ms;
+  r.worst_engine_ms = o.worst_engine_ms;
   if (o.observed_s < kTxSuggestNeededS) {
     r.text = fmt("Transmit latency suggestion: measuring, %d of %d min (counts while a Dante device receives "
                  "Virgil's channels)",
@@ -95,21 +141,51 @@ TxLatencySuggestion suggest_tx_latency(const TxLatencyObservation& o) {
   r.confidence = hours < 2 ? "low" : hours < 8 ? "medium" : "high";
   const std::string over = fmt("over %s of sending, %s confidence", duration_text(o.observed_s).c_str(), r.confidence);
 
-  double need = send_delay_ms + o.worst_lag_ms + margin_ms;
-  if (o.late_sends) {
-    // Audio was dropped: never keep (or lower) the setting that dropped it.
-    need = std::max(need, send_delay_ms + o.worst_late_ms + margin_ms);
-    need = std::max(need, o.current_ms + step_ms);
+  double want = kTxSuggestMaxMs;
+  bool engine_bound = false;
+  if (o.fine) {
+    double need = send_delay_ms + o.worst_lag_ms + margin_ms;
+    if (o.late_sends) {
+      // Audio was dropped: never keep (or lower) the setting that dropped it.
+      need = std::max(need, send_delay_ms + o.worst_late_ms + margin_ms);
+      need = std::max(need, o.current_ms + step_ms);
+    }
+    want = std::min(std::max(ceil_step(need), ceil_step(r.min_ms)), kTxSuggestMaxMs);
+  } else {
+    // The transmit latency is split between the engine (send delay - tick)
+    // and the sending thread (latency - send delay, see tx_send_delay_for):
+    // the smallest setting that gives each its worst lateness plus a margin.
+    double send_need = o.worst_lag_ms;
+    if (o.late_sends) send_need = std::max(send_need, o.worst_late_ms);
+    send_need += kTxSuggestMarginMs;
+    const double tick_ms = o.tick_us / 1000.0;
+    // The engine's share stops growing at kMaxEngineSlackUs: past that a
+    // larger setting would not help it.
+    const double engine_need =
+        o.worst_engine_ms > 0
+            ? std::min(o.worst_engine_ms + kTxSuggestMarginMs, Config::kMaxEngineSlackUs / 1000.0)
+            : 0;
+    for (double t = ceil_step(r.min_ms); t <= kTxSuggestMaxMs + 1e-9; t += 0.5) {
+      const double d = Config::tx_send_delay_for(o.tick_us, uint32_t(t * 1000 + 0.5)) / 1000.0;
+      const bool send_ok = t - d >= send_need - 1e-9, engine_ok = d - tick_ms >= engine_need - 1e-9;
+      if (send_ok && engine_ok) {
+        want = t;
+        break;
+      }
+      engine_bound = send_ok && !engine_ok;
+    }
+    if (o.late_sends) want = std::min(kTxSuggestMaxMs, std::max(want, ceil_step(o.current_ms + 0.5)));
   }
-  double want = std::max(ceil_step(need), ceil_step(r.min_ms));
-  want = std::min(want, kTxSuggestMaxMs);
 
   if (want > o.current_ms + 1e-6) {
     r.direction = S::Direction::Raise;
     r.suggested_ms = want;
     const std::string why =
         o.late_sends ? fmt("%" PRIu64 " late %s dropped audio", o.late_sends, plural(o.late_sends, "send", "sends"))
-                     : fmt(o.fine ? "the sending thread woke up to %.2f ms late, leaving less than %g ms of margin"
+        : engine_bound
+            ? fmt("the audio engine finished its ticks up to %.1f ms late, leaving less than %g ms of margin",
+                  o.worst_engine_ms, margin_ms)
+            : fmt(o.fine ? "the sending thread woke up to %.2f ms late, leaving less than %g ms of margin"
                                   : "the sending thread woke up to %.1f ms late, leaving less than %g ms of margin",
                            o.worst_lag_ms, margin_ms);
     r.text = fmt("Transmit latency should be raised to %g ms (now %g ms): %s (%s).", want, o.current_ms, why.c_str(),
@@ -120,8 +196,10 @@ TxLatencySuggestion suggest_tx_latency(const TxLatencyObservation& o) {
     r.direction = S::Direction::Lower;
     r.suggested_ms = want;
     r.text = fmt("Transmit latency can be lowered to %g ms (now %g ms): the sending thread woke up at most %.1f ms "
-                 "late (%s).",
-                 want, o.current_ms, o.worst_lag_ms, over.c_str());
+                 "late%s (%s).",
+                 want, o.current_ms, o.worst_lag_ms,
+                 o.worst_engine_ms > 0 ? fmt(", the audio engine %.1f ms", o.worst_engine_ms).c_str() : "",
+                 over.c_str());
   } else {
     r.suggested_ms = o.current_ms;
     if (o.late_sends)  // at the 40 ms maximum already
@@ -130,8 +208,10 @@ TxLatencySuggestion suggest_tx_latency(const TxLatencyObservation& o) {
                    o.late_sends, plural(o.late_sends, "send", "sends"));
     else
       r.text = fmt("The transmit latency of %g ms is right for this computer: the sending thread woke up at most "
-                   "%.1f ms late (%s).",
-                   o.current_ms, o.worst_lag_ms, over.c_str());
+                   "%.1f ms late%s (%s).",
+                   o.current_ms, o.worst_lag_ms,
+                   o.worst_engine_ms > 0 ? fmt(", the audio engine %.1f ms", o.worst_engine_ms).c_str() : "",
+                   over.c_str());
   }
   return r;
 }
@@ -257,6 +337,8 @@ void Diagnostics::reset(int64_t now) {
   rx_packets_ = early_packets_ = 0;
   worst_lead_ms_ = 0;
   worst_stall_ms_ = 0;
+  worst_work_ms_ = 0;
+  work_ns_sum_ = work_ticks_sum_ = 0;
   worst_wakeup_lag_ms_ = 0;
   for (auto& n : send_lag_over_) n = 0;
   worst_send_call_ms_ = worst_oversleep_ms_ = 0;
@@ -282,8 +364,15 @@ TxLatencySuggestion Diagnostics::tx_latency_suggestion() const {
   return tx_suggestion_locked();
 }
 
+void Diagnostics::set_clock_problem(const std::string& clock_error, int64_t now) {
+  std::lock_guard<std::mutex> l(m_);
+  clock_problem_ = clock_problem_text(clock_error);
+  if (!clock_problem_.empty()) add_locked(Kind::ClockLost, std::string(), 1, 0, now, clock_problem_);
+}
+
 void Diagnostics::engine_started(const Config& cfg, int64_t now) {
   std::lock_guard<std::mutex> l(m_);
+  clock_problem_.clear();
   if (!since_ms_) since_ms_ = now;
   have_prev_ = false;
   prev_apps_.clear();
@@ -348,6 +437,11 @@ void Diagnostics::sample(const EngineCounters& c, const Config& cfg, int64_t now
     return;
   }
 
+  // The engine's own work per tick.
+  worst_work_ms_ = std::max(worst_work_ms_, c.max_work_ns / 1e6);
+  work_ns_sum_ += delta(c.work_ns_total, prev_.work_ns_total);
+  work_ticks_sum_ += delta(c.work_ticks, prev_.work_ticks);
+
   if (!grace) {
     // Packets older than the receive latency: usually still in time for the
     // engine's second copy, so only a statistic (close to the limit). What
@@ -404,6 +498,8 @@ void Diagnostics::sample(const EngineCounters& c, const Config& cfg, int64_t now
     if (cfg.tx_channels && delta(c.tx_running_wakeups, prev_.tx_running_wakeups) && !clock_moved) {
       tx_obs_.observed_s += 1;
       tx_obs_.worst_lag_ms = std::max(tx_obs_.worst_lag_ms, wake_lag);
+      if (!c.apps.empty())
+        tx_obs_.worst_engine_ms = std::max(tx_obs_.worst_engine_ms, (c.max_late_ns + c.max_work_ns) / 1e6);
       if (sl) {
         tx_obs_.late_sends += sl;
         tx_obs_.worst_late_ms = std::max(tx_obs_.worst_late_ms, c.tx_max_lag_samples * 1000.0 / rate);
@@ -439,6 +535,7 @@ uint64_t Diagnostics::recent_dropouts(int64_t now, int64_t seconds) const {
 
 std::vector<std::string> Diagnostics::hints_locked(int64_t now) const {
   std::vector<std::string> h;
+  if (!clock_problem_.empty()) h.push_back(clock_problem_);
   double age = 0, send_lag = 0;
   bool net_late = false, lost = false, engine = false, clock = false;
   std::vector<std::string> apps;
@@ -568,7 +665,7 @@ std::vector<std::string> Diagnostics::hints_locked(int64_t now) const {
     h.push_back("The computer kept Virgil's audio engine waiting. Close heavy programs, set the CPU governor to "
                 "performance, and check that virgild has real-time priority (see the README).");
 #endif
-  if (clock)
+  if (clock && clock_problem_.empty())
     h.push_back("The clock was disturbed. Keep the Dante clock leader connected, and have only one network "
                 "adapter of this computer on the Dante network.");
   return h;
@@ -600,6 +697,8 @@ std::string Diagnostics::json(int64_t now) const {
   j.kv("network_early_packets", (unsigned long long)early_packets_);  // stamped ahead of our clock
   j.kv("worst_network_lead_ms", worst_lead_ms_);
   j.kv("worst_stall_ms", worst_stall_ms_);
+  j.kv("engine_work_mean_ms", work_ticks_sum_ ? work_ns_sum_ / 1e6 / double(work_ticks_sum_) : 0.0);
+  j.kv("engine_work_worst_ms", worst_work_ms_);
   j.kv("worst_send_wakeup_lag_ms", worst_wakeup_lag_ms_);
   j.key("send_wakeups_late").begin_obj();
   j.kv("over_0_5ms", (unsigned long long)send_lag_over_[0]).kv("over_1ms", (unsigned long long)send_lag_over_[1]);
@@ -619,6 +718,7 @@ std::string Diagnostics::json(int64_t now) const {
     j.kv("current_ms", t.current_ms).kv("suggested_ms", t.suggested_ms).kv("min_ms", t.min_ms);
     j.kv("direction", tx_suggestion_direction_name(t.direction));
     j.kv("late_sends", (unsigned long long)t.late_sends).kv("worst_lag_ms", t.worst_lag_ms);
+    j.kv("worst_engine_ms", t.worst_engine_ms);
     j.kv("confidence", t.confidence).kv("text", t.text);
     j.end_obj();
   }
@@ -664,6 +764,10 @@ std::string Diagnostics::report(int64_t now) const {
   r += fmt("  network packets received %" PRIu64 "; stamped ahead of Virgil's clock %" PRIu64 " (furthest %.1f ms)\n",
            rx_packets_, early_packets_, worst_lead_ms_);
   if (worst_stall_ms_ > 0) r += fmt("  longest computer stall %.1f ms\n", worst_stall_ms_);
+  if (work_ticks_sum_)
+    r += fmt("  audio engine work per tick: mean %.2f ms, worst %.2f ms (tick %.1f ms; the rest of a late tick is "
+             "the computer)\n",
+             work_ns_sum_ / 1e6 / double(work_ticks_sum_), worst_work_ms_, period_ms_);
   if (worst_wakeup_lag_ms_ > 0 || send_lag_over_[0])
     r += fmt("  sending thread woke up late (not dropouts while under the transmit latency of %.1f ms): worst "
              "%.1f ms; over 0.5 ms %" PRIu64 ", over 1 ms %" PRIu64 ", over 2 ms %" PRIu64 ", over 4 ms %" PRIu64

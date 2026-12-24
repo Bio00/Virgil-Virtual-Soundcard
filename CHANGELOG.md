@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+Improvements taken from [Audbol/Virgil-Virtual-Soundcard](https://github.com/Audbol/Virgil-Virtual-Soundcard) 0.8.6-0.9.0, keeping the Inferno engine of the bio builds. Not yet tried with Dante hardware.
+- **Dante network view** in the control panel and at `/api/network`: every Dante device on the network and what it receives from whom, as a wiring diagram. View only.
+- **Wi-Fi mode (and custom latencies above 3 mixing ticks + 1 ms, without short packets): the transmit latency is shared between the audio engine and the sending thread**, so a short stall of the engine is less likely to leave a gap. No latency changes. The SuperLowLat, LowLat, Balanced and Standard presets behave as before. Without short packets the transmit latency suggestion now checks both threads, with 0.5 ms of margin each instead of 1 ms.
+- Diagnostics report how long the audio engine works per tick. A steady stream of dropped received packets is logged once a minute.
+- **Windows:** transmit sockets get a 1 MB send buffer (fewer dropped packets after a late wakeup); audio threads run at priority 26.
+- **Linux:** a clear message, and a one-click fix in the portable build, when clock sync cannot start for lack of rights.
+- Builds with the current ASIO SDK and on macOS 15.
+- **macOS, event mode:** what could not be put back is kept and retried, a previous run's leftovers are undone before applying, and routes are checked after changing them.
+
 ## 0.9.5bio (2026-12-24)
 - **macOS: event mode.** Settings has a new *Event mode* tab (`[event]` in the configuration): a switch and three items applied while the audio engine runs and undone when it stops: pause AirDrop/AWDL, no internet route out of the Dante network (the default routes of the Dante interface are removed so background programs cannot send over it; Dante, PTP and mDNS keep working), and Wi-Fi off. All off by default. What to undo is written to a root-only file first, so a crash is undone at the next start (`virgild --event-restore`, also run by the uninstaller); `virgild --event-dry-run` shows what would be done. Not changeable from the remote web panel. See README, *Live use*.
 
