@@ -151,6 +151,13 @@ TxLatencySuggestion suggest_tx_latency(const TxLatencyObservation& o) {
       need = std::max(need, o.current_ms + step_ms);
     }
     want = std::min(std::max(ceil_step(need), ceil_step(r.min_ms)), kTxSuggestMaxMs);
+    // Where the latency is shared with the engine the send delay grows with
+    // it: keep the sending thread's part large enough.
+    const double sender_need = need - send_delay_ms;
+    while (want < kTxSuggestMaxMs &&
+           want - Config::share_send_delay(o.send_delay_us, uint32_t(want * 1000 + 0.5)) / 1000.0 <
+               sender_need - 1e-9)
+      want += step_ms;
   } else {
     // The transmit latency is split between the engine (send delay - tick)
     // and the sending thread (latency - send delay, see tx_send_delay_for):
@@ -386,7 +393,7 @@ void Diagnostics::engine_started(const Config& cfg, int64_t now) {
   // The send delay depends on the tick: what was observed at another tick
   // does not carry over. A new transmit latency keeps it.
   tx_tick_us_ = cfg.tick_us;
-  tx_send_delay_us_ = cfg.tx_packet_frames ? cfg.tx_send_delay_us() : 0;
+  tx_send_delay_us_ = cfg.tx_packet_frames ? cfg.base_send_delay_us() : 0;
   tx_min_us_ = cfg.tx_packet_frames || cfg.tx_wake_margin_us ? cfg.min_tx_latency_us() : 0;
   tx_fine_ = cfg.tx_packet_frames != 0;
   if (tx_obs_.tick_us != cfg.tick_us || tx_obs_.send_delay_us != tx_send_delay_us_ || tx_obs_.fine != tx_fine_)

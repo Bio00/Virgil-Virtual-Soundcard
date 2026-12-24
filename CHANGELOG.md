@@ -8,6 +8,10 @@ Improvements taken from [Audbol/Virgil-Virtual-Soundcard](https://github.com/Aud
 - **Windows:** transmit sockets get a 1 MB send buffer (fewer dropped packets after a late wakeup); audio threads run at priority 26.
 - **Linux:** a clear message, and a one-click fix in the portable build, when clock sync cannot start for lack of rights.
 - Builds with the current ASIO SDK and on macOS 15.
+- **Balanced preset (and short packets with 1 ms or more to spare): the transmit latency is shared too.** At 2.5 ms the engine may be about 0.8 ms late instead of 0.25-0.6 ms, the sending thread 0.8 ms instead of 1.4 ms. SuperLowLat and LowLat are unchanged.
+- **Capture hand-over one tick shorter** (0.5 ms less with Balanced, 0.125 ms with SuperLowLat). The price: one tick less tolerance for packets that arrive late.
+- The receive latency hint follows that, in 0.5 ms steps.
+- A failed engine start (network not ready at boot) is tried again by itself.
 - **macOS, event mode:** what could not be put back is kept and retried, a previous run's leftovers are undone before applying, and routes are checked after changing them.
 
 ## 0.9.5bio (2026-12-24)
