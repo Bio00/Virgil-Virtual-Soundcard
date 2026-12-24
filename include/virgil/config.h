@@ -158,27 +158,12 @@ struct Config {
     const uint32_t d = even < cap ? even : cap;
     return d > base ? d : base;
   }
-  // In low-latency transmit mode (tx_packet_frames set) the smallest send
-  // delay is one tick + one packet + kTxMixMarginUs: a packet's last frame
-  // is mixed by the tick that ends after it (at most one tick), then the
-  // packet can go. When the latency leaves the sending thread at least
-  // kShareMinSpareUs over that, the two threads get equal room here too.
-  static constexpr uint32_t kShareMinSpareUs = 1000;
-  static uint32_t share_send_delay(uint32_t base_us, uint32_t tx_latency_us) {
-    if (tx_latency_us < base_us + kShareMinSpareUs) return base_us;
-    // Engine room: delay - base + margin; sender room: latency - delay.
-    const uint32_t even = uint32_t((uint64_t(tx_latency_us) + base_us - kTxMixMarginUs) / 2);
-    const uint32_t cap = base_us + kMaxEngineSlackUs;
-    const uint32_t d = even < cap ? even : cap;
-    return d > base_us ? d : base_us;
-  }
-  uint32_t base_send_delay_us() const {
-    if (!tx_packet_frames) return 2 * tick_us + 500;
-    return tick_us + frames_to_us(tx_packet_frames) + kTxMixMarginUs;
-  }
+  // In low-latency transmit mode (tx_packet_frames set) none of this
+  // applies: a packet's last frame is mixed by the tick that ends after
+  // it (at most one tick), then the packet can go.
   uint32_t tx_send_delay_us() const {
     if (!tx_packet_frames) return tx_send_delay_for(tick_us, tx_latency_us);
-    return share_send_delay(base_send_delay_us(), tx_latency_us);
+    return tick_us + frames_to_us(tx_packet_frames) + kTxMixMarginUs;
   }
   uint32_t frames_to_us(uint32_t frames) const {
     return sample_rate ? uint32_t((uint64_t(frames) * 1000000 + sample_rate - 1) / sample_rate) : 0;
@@ -187,7 +172,7 @@ struct Config {
   // tx_wake_margin_us for the sending thread to wake late (by default 1 ms:
   // 3.5 ms at a 1 ms tick, 2.5 ms at 0.5 ms).
   uint32_t min_tx_latency_us() const {
-    return base_send_delay_us() + wake_margin_us();
+    return (tx_packet_frames ? tx_send_delay_us() : 2 * tick_us + 500) + wake_margin_us();
   }
   uint32_t tx_lead_frames() const {
     return tx_lead_us ? us_to_frames(tx_lead_us) : 2 * period_frames();

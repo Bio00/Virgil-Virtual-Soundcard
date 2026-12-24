@@ -847,22 +847,6 @@ TEST(update_check_mac_installer) {
   CHECK(!vc::mac_installer(r, &a));
 }
 
-TEST(short_packet_send_delay_sharing) {
-  Config c;
-  c.tick_us = 500;
-  c.tx_packet_frames = 16;  // Balanced: 334 us, smallest delay 1084 us
-  c.tx_latency_us = 2500;
-  CHECK(c.base_send_delay_us() == 1084 && c.tx_send_delay_us() == 1667);
-  CHECK(c.min_tx_latency_us() == 1384);  // the minimum does not move
-  c.tick_us = 250;  // LowLat: little to spare, unchanged
-  c.tx_latency_us = 1250;
-  CHECK(c.tx_send_delay_us() == c.base_send_delay_us());
-  c.tick_us = 125;  // SuperLowLat: unchanged
-  c.tx_packet_frames = 8;
-  c.tx_latency_us = 1000;
-  CHECK(c.tx_send_delay_us() == c.base_send_delay_us());
-}
-
 TEST(low_latency_transmit_suggestion) {
   // Low-latency mode: 0.25 ms of margin over the worst lag, 0.125 ms steps.
   TxLatencyObservation o;

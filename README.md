@@ -254,8 +254,7 @@ it):
 
 How much the sending thread may be held before audio to the network is
 dropped (the transmit latency above its minimum, plus the wake margin):
-about 0.46 ms with SuperLowLat, 0.42 ms with LowLat, 0.83 ms with Balanced
-(which gives the audio engine about as much)
+about 0.46 ms with SuperLowLat, 0.42 ms with LowLat, 1.4 ms with Balanced
 and 1.5 ms with Standard. SuperLowLat is for a quiet, fast Mac on a wired
 network (and receivers that accept 8-frame packets); Balanced keeps most
 of LowLat's latency with room for a busy computer.
