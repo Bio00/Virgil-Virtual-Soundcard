@@ -203,6 +203,27 @@ jobs:
           fi
       - uses: actions/upload-artifact@v4
         with: { name: macos, path: "dist/*" }
+      # As a user of the previous release would: its package, then this one
+      # over it (in this job, not to wait for a second macOS machine).
+      - name: Upgrade from 0.9.4bio and ask the service for its status
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          old="$RUNNER_TEMP/previous"
+          gh release download v0.9.4bio --repo "$GITHUB_REPOSITORY" -p '*-macos.pkg' -D "$old"
+          sudo installer -pkg "$old"/*.pkg -target /
+          sudo installer -pkg dist/*-macos.pkg -target /
+          want=$(sed -n 's/^project([^ ]* VERSION \([0-9][0-9.]*\).*/\1/p' CMakeLists.txt | head -n 1)${VIRGIL_BUILD_SUFFIX:-bio}
+          ok=
+          for _ in $(seq 60); do
+            sleep 2
+            s=$(curl -fs http://127.0.0.1:8480/api/status) || continue
+            if [ "$(jq -r '.version+" "+.platform+" "+.status' <<<"$s")" = "$want macos running" ]; then ok=1; break; fi
+          done
+          echo "${s:-no answer}"
+          cat /Library/Logs/Virgil/*.log
+          [ -n "$ok" ]
 
   # The downloads themselves, installed as a user would, before anything is
   # published.

@@ -1,27 +1,25 @@
 # Changelog
 
 ## 0.9.6bio (2026-12-29)
-The first release of this fork for Windows, Linux and Raspberry Pi as well as macOS. The engine stays Inferno (upstream 0.9 moved to virgil-dante). Windows, Linux and Raspberry Pi builds pass their automated tests; they have not been tried on a real Dante network.
+The first release of this fork for Windows, Linux and Raspberry Pi as well as macOS. The engine stays Inferno (upstream 0.9 moved to virgil-dante).
+
+**What was checked:** on GitHub's machines the packages are installed and the engine starts on Windows, Ubuntu 22.04 and macOS (over 0.9.4bio); on Fedora the package is only installed. The Raspberry Pi installer has not been run. **Nothing here has been tried on a real Dante network, the macOS build included.**
 
 - **Windows and Linux: what the macOS builds had.** *Event mode* (the default route off the Dante adapter and Wi-Fi off while Virgil runs, put back when it stops or at the next start after a crash), *no idle sleep while Virgil runs*, and in Virgil Control the latency presets, the network packet size, the event mode switches and *Check for updates*. On Linux event mode needs the packaged service (it now has `CAP_NET_ADMIN`; Wi-Fi off needs NetworkManager; a polkit rule lets the service account switch it, nothing else), not the portable folder.
 - **Windows:** Dante Controller shows the adapter's traffic and errors.
 - **macOS: Dante Controller shows the real link speed** (it showed 1 Gbit/s whatever the adapter; as upstream 0.9.1).
-- **A failed start is tried again** (from upstream 0.9.1).
+- **macOS, event mode:** what could not be put back is kept and retried, a previous run's leftovers are undone before applying, and routes are checked after changing them.
 - The web panel hides the macOS-only settings on other systems.
-- Capture hand-over one tick shorter and a receive latency suggestion that follows the engine's slack (from upstream 0.9.0).
-- **Event mode (macOS):** what could not be put back is kept and tried again; routes are checked after changing them.
 
-Also in this release, taken from upstream 0.8.6 to 0.8.8:
+Also in this release, taken from upstream 0.8.6 to 0.9.1:
 - **Dante network view** in the control panel and at `/api/network`: every Dante device on the network and what it receives from whom, as a wiring diagram. View only.
 - **Wi-Fi mode (and custom latencies above 3 mixing ticks + 1 ms, without short packets): the transmit latency is shared between the audio engine and the sending thread**, so a short stall of the engine is less likely to leave a gap. No latency changes. The SuperLowLat, LowLat, Balanced and Standard presets behave as before. Without short packets the transmit latency suggestion now checks both threads, with 0.5 ms of margin each instead of 1 ms.
+- **Capture hand-over one tick shorter** (0.5 ms less with Balanced, 0.125 ms with SuperLowLat). The price: one tick less tolerance for packets that arrive late. The receive latency hint follows, in 0.5 ms steps.
 - Diagnostics report how long the audio engine works per tick. A steady stream of dropped received packets is logged once a minute.
+- **A failed engine start** (network not ready at boot) is tried again by itself.
 - **Windows:** transmit sockets get a 1 MB send buffer (fewer dropped packets after a late wakeup); audio threads run at priority 26.
 - **Linux:** a clear message, and a one-click fix in the portable build, when clock sync cannot start for lack of rights.
 - Builds with the current ASIO SDK and on macOS 15.
-- **Capture hand-over one tick shorter** (0.5 ms less with Balanced, 0.125 ms with SuperLowLat). The price: one tick less tolerance for packets that arrive late.
-- The receive latency hint follows that, in 0.5 ms steps.
-- A failed engine start (network not ready at boot) is tried again by itself.
-- **macOS, event mode:** what could not be put back is kept and retried, a previous run's leftovers are undone before applying, and routes are checked after changing them.
 
 ## 0.9.5bio (2026-12-24)
 - **macOS: event mode.** Settings has a new *Event mode* tab (`[event]` in the configuration): a switch and three items applied while the audio engine runs and undone when it stops: pause AirDrop/AWDL, no internet route out of the Dante network (the default routes of the Dante interface are removed so background programs cannot send over it; Dante, PTP and mDNS keep working), and Wi-Fi off. All off by default. What to undo is written to a root-only file first, so a crash is undone at the next start (`virgild --event-restore`, also run by the uninstaller); `virgild --event-dry-run` shows what would be done. Not changeable from the remote web panel. See README, *Live use*.
