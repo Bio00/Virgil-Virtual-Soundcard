@@ -218,7 +218,8 @@ jobs:
             for _ in $(seq 40); do
               sleep 2
               s=$(curl -fs http://127.0.0.1:8480/api/status) || continue
-              [ "$(jq -r '.version+" "+.platform+" "+.status' <<<"$s")" != "$1 macos running" ] || return 0
+              # (0.9.4bio has no "platform" field)
+              [ "$(jq -r '.version+" "+.status' <<<"$s")" != "$1 running" ] || return 0
             done
             echo "not running as $1: ${s:-no answer}"
             sudo launchctl print system/org.virgil.virgild || true
