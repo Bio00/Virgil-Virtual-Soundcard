@@ -54,3 +54,19 @@ target_link_libraries(virgil_tone PRIVATE virgil_client)
 # Windows: checks desktop audio capture (WASAPI loopback, process loopback) on a
 # PC without Virgil; writes a WAV file. Not installed.
 # (built from the top-level CMakeLists.txt, so release builds include it)
+
+if(WIN32)
+  target_link_libraries(virgil_unit_tests PRIVATE wlanapi iphlpapi ws2_32 advapi32)
+endif()
+
+# Linux and Windows: event mode and the idle-sleep guard against the real
+# system (tests/event_live.cpp; changes routes, so CI runs it, not ctest).
+if(NOT APPLE)
+  add_executable(virgil_event_live event_live.cpp ${CMAKE_SOURCE_DIR}/src/daemon/event_mode.cpp
+                 ${CMAKE_SOURCE_DIR}/src/daemon/sleep_guard.cpp)
+  target_include_directories(virgil_event_live PRIVATE ${CMAKE_SOURCE_DIR}/src/daemon)
+  target_link_libraries(virgil_event_live PRIVATE virgil_net)
+  if(WIN32)
+    target_link_libraries(virgil_event_live PRIVATE wlanapi iphlpapi ws2_32 advapi32)
+  endif()
+endif()

@@ -14,6 +14,31 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build -j
       - run: ctest --test-dir build --output-on-failure
+      - name: Event mode on a real routing table (in its own network namespace)
+        run: |
+          sudo mkdir -p /var/lib/virgil
+          sudo unshare -n bash -euo pipefail <<'EOS'
+          ip link add dante0 type dummy
+          ip addr add 10.9.0.2/24 dev dante0
+          ip link set dante0 up
+          ip route add default via 10.9.0.1 dev dante0 metric 100
+          want=$(ip route show default)
+          build/tests/virgil_event_live roundtrip dante0
+          [ "$(ip route show default)" = "$want" ]
+          build/tests/virgil_event_live crash dante0
+          [ -z "$(ip route show default)" ]
+          [ -s /var/lib/virgil/event-state ]
+          build/virgild --event-restore
+          ip route show default | grep -q 'via 10.9.0.1 dev dante0 metric 100'
+          [ ! -e /var/lib/virgil/event-state ]
+          echo "event mode: removed, survived a crash, restored"
+          EOS
+      - name: Idle-sleep lock
+        run: |
+          sudo build/tests/virgil_event_live awake &
+          sleep 3
+          systemd-inhibit --list | grep -i virgil
+          wait
 
   # 64-bit ARM (Raspberry Pi): cross-build, then run the tests under QEMU.
   linux-arm64:
@@ -60,3 +85,28 @@ jobs:
       - run: cmake -S . -B build -DASIO_SDK_DIR="${{ env.ASIO_SDK_DIR }}"
       - run: cmake --build build --config Release -j
       - run: ctest --test-dir build -C Release --output-on-failure
+      # The runner's own default route goes and comes back within seconds.
+      - name: Event mode on a real routing table
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Routes { Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue }
+          $alias = (Routes | Select-Object -First 1).InterfaceAlias
+          $gw = (Routes | Select-Object -First 1).NextHop
+          build\tests\Release\virgil_event_live.exe roundtrip "$alias"
+          if (-not (Routes | Where-Object NextHop -eq $gw)) { throw 'roundtrip did not put the route back' }
+          build\tests\Release\virgil_event_live.exe crash "$alias"
+          $gone = -not (Routes | Where-Object NextHop -eq $gw)
+          build\Release\virgild.exe --event-restore
+          if (-not (Routes | Where-Object NextHop -eq $gw)) { throw 'the route was not restored' }
+          if (-not $gone) { throw 'the route was not removed' }
+          Write-Host "event mode: removed, survived a crash, restored"
+      - name: Idle-sleep lock
+        shell: pwsh
+        run: |
+          $p = Start-Process build\tests\Release\virgil_event_live.exe -ArgumentList awake -PassThru -NoNewWindow
+          Start-Sleep 3
+          $r = powercfg /requests | Out-String
+          Write-Host $r
+          $p.WaitForExit()
+          if ($r -notmatch 'virgil_event_live') { throw 'no power request' }
