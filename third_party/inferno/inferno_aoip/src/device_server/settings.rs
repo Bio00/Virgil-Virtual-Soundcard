@@ -120,6 +120,11 @@ fn create_self_info(
     }
   }
 
+  // Virgil patch: netdev reports no speed on macOS; ask the system.
+  if speed == 0 {
+    speed = crate::util::if_stats::link_speed_mbps(my_ipv4).map_or(0, u64::from);
+  }
+
   let latency_ns = settings
     .get("RX_LATENCY_NS")
     .map(|s| s.parse().expect("invalid RX_LATENCY_NS, must be integer"))

@@ -123,6 +123,54 @@ fn read_counters(ip: Ipv4Addr) -> Option<Counters> {
   }
 }
 
+/// Virgil patch: the link speed of the adapter holding `ip`, in Mbit/s, where
+/// netdev does not report one (macOS). `None` if the system does not know it.
+#[cfg(target_os = "macos")]
+pub fn link_speed_mbps(ip: Ipv4Addr) -> Option<u32> {
+  use std::ffi::CStr;
+  let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
+  // SAFETY: getifaddrs fills a list that stays valid until freeifaddrs; every
+  // pointer is checked, and addresses are read as the type their family says.
+  unsafe {
+    if libc::getifaddrs(&mut list) != 0 {
+      return None;
+    }
+    let mut name = None;
+    let mut p = list;
+    while let Some(ifa) = p.as_ref() {
+      if !ifa.ifa_addr.is_null()
+        && (*ifa.ifa_addr).sa_family as i32 == libc::AF_INET
+        && (*(ifa.ifa_addr as *const libc::sockaddr_in)).sin_addr.s_addr == u32::from_ne_bytes(ip.octets())
+      {
+        name = Some(CStr::from_ptr(ifa.ifa_name));
+        break;
+      }
+      p = ifa.ifa_next;
+    }
+    let mut speed = None;
+    p = list;
+    while let (Some(name), Some(ifa)) = (name, p.as_ref()) {
+      if !ifa.ifa_addr.is_null()
+        && (*ifa.ifa_addr).sa_family as i32 == libc::AF_LINK
+        && !ifa.ifa_data.is_null()
+        && CStr::from_ptr(ifa.ifa_name) == name
+      {
+        let d = std::ptr::read_unaligned(ifa.ifa_data as *const libc::if_data);
+        speed = Some(d.ifi_baudrate / 1_000_000).filter(|&s| s > 0);
+        break;
+      }
+      p = ifa.ifa_next;
+    }
+    libc::freeifaddrs(list);
+    speed
+  }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn link_speed_mbps(_ip: Ipv4Addr) -> Option<u32> {
+  None
+}
+
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn read_counters(_ip: Ipv4Addr) -> Option<Counters> {
   None
