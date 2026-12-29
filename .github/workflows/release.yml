@@ -204,6 +204,104 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: macos, path: "dist/*" }
 
+  # The downloads themselves, installed as a user would, before anything is
+  # published.
+  smoke-windows:
+    needs: windows
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: windows, path: dist }
+      - name: Install, ask the service for its status, uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = (Get-Item dist\*-win64-setup.exe).FullName
+          $p = Start-Process $setup -ArgumentList '/S' -PassThru
+          if (-not $p.WaitForExit(180000)) { throw 'the installer did not finish' }
+          if ($p.ExitCode -ne 0) { throw "installer exit code $($p.ExitCode)" }
+          $status = $null
+          foreach ($i in 1..30) {
+            Start-Sleep 2
+            try { $status = Invoke-RestMethod http://127.0.0.1:8480/api/status; break } catch {}
+          }
+          Get-Service Virgil
+          if (-not $status) { Get-Content $env:ProgramData\Virgil\virgild.log; throw 'no answer from the service' }
+          $status | ConvertTo-Json -Depth 4
+          $want = (Select-String -Path CMakeLists.txt -Pattern '^project\(\S+ VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          $suffix = if ($env:VIRGIL_BUILD_SUFFIX) { $env:VIRGIL_BUILD_SUFFIX } else { 'bio' }
+          if ($status.version -ne "$want$suffix") { throw "version $($status.version), expected $want$suffix" }
+          if ($status.platform -ne 'windows') { throw "platform $($status.platform)" }
+          Get-Content $env:ProgramData\Virgil\virgild.log
+          $dir = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Virgil', 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Virgil' -ErrorAction SilentlyContinue | Select-Object -First 1).InstallLocation
+          $u = Start-Process "$dir\uninstall.exe" -ArgumentList '/S', "_?=$dir" -PassThru
+          if (-not $u.WaitForExit(180000)) { throw 'the uninstaller did not finish' }
+          if (Get-Service Virgil -ErrorAction SilentlyContinue) { throw 'the service is still there' }
+
+  smoke-deb:
+    needs: linux-packages
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: linux-packages, path: dist }
+      - name: Install, run the service, event mode through it, remove
+        run: |
+          sudo bash -euo pipefail <<'EOS'
+          apt-get update -q
+          apt-get install -y -q network-manager "$PWD"/dist/virgil_*_amd64.deb
+          trap 'journalctl -u virgild --no-pager | tail -n 60' EXIT
+          wait_for() { for _ in $(seq 60); do if eval "$1"; then return 0; fi; sleep 1; done; echo "timed out: $1"; return 1; }
+          wait_for 'curl -fs http://127.0.0.1:8480/api/status >status.json'
+          cat status.json; echo
+          grep -q '"platform": *"linux"' status.json
+          pid=$(systemctl show -p MainPID --value virgild)
+          caps=$((16#$(awk '/^CapAmb:/{print $2}' /proc/$pid/status)))
+          [ $(( (caps >> 12) & 1 )) = 1 ]   # CAP_NET_ADMIN
+          [ "$(ps -o user= -p $pid)" = virgil ]
+          # polkit lets the service account switch NetworkManager's Wi-Fi.
+          systemctl start NetworkManager polkit
+          pkcheck --action-id org.freedesktop.NetworkManager.enable-disable-wifi --process $pid
+
+          systemctl stop virgild
+          ip link add dante0 type dummy
+          ip link set dante0 multicast on
+          ip addr add 10.9.0.2/24 dev dante0
+          ip link set dante0 up
+          ip route add default via 10.9.0.1 dev dante0 metric 4000
+          sed -i 's/^interface *=.*/interface = dante0/' /etc/virgil/virgil.conf
+          printf '\n[event]\nmode = true\nno_default_route = true\n' >>/etc/virgil/virgil.conf
+          systemctl start virgild
+          wait_for '[ -z "$(ip route show default dev dante0)" ]'
+          [ -s /var/lib/virgil/event-state ]
+          systemctl stop virgild
+          ip route show default dev dante0 | grep -q 'via 10.9.0.1'
+          [ ! -e /var/lib/virgil/event-state ]
+          echo "event mode through the service: removed and put back"
+          apt-get remove -y -q virgil
+          ! systemctl is-active virgild
+          EOS
+
+  smoke-rpm:
+    needs: linux-packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: linux-packages, path: dist }
+      - name: Install on Fedora
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" fedora:latest bash -euo pipefail -c '
+            dnf install -y -q /dist/virgil-*.x86_64.rpm
+            rpm -qlv virgil
+            virgild --help >/dev/null
+            id virgil
+            test -f /etc/virgil/virgil.conf
+            ! rpm -qlv virgil | grep -E "^d.* (/usr/share/polkit-1|/var/lib)"
+          '
+
   publish:
     # Runs when every selected platform built. A job GitHub finds no machine for
     # ends as "cancelled", not "failure", and only a run limited to one platform
@@ -215,7 +313,7 @@ jobs:
            (github.event.inputs.platforms != '' && github.event.inputs.platforms != 'all')) &&
           ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
            (github.event_name == 'workflow_dispatch' && startsWith(github.event.inputs.version, 'v'))) }}
-    needs: [version-check, linux-packages, linux-portable, raspberry-pi, windows, macos]
+    needs: [version-check, linux-packages, linux-portable, raspberry-pi, windows, macos, smoke-windows, smoke-deb, smoke-rpm]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

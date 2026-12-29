@@ -59,14 +59,14 @@ if(WIN32)
   target_link_libraries(virgil_unit_tests PRIVATE wlanapi iphlpapi ws2_32 advapi32)
 endif()
 
-# Linux and Windows: event mode and the idle-sleep guard against the real
-# system (tests/event_live.cpp; changes routes, so CI runs it, not ctest).
-if(NOT APPLE)
-  add_executable(virgil_event_live event_live.cpp ${CMAKE_SOURCE_DIR}/src/daemon/event_mode.cpp
-                 ${CMAKE_SOURCE_DIR}/src/daemon/sleep_guard.cpp)
-  target_include_directories(virgil_event_live PRIVATE ${CMAKE_SOURCE_DIR}/src/daemon)
-  target_link_libraries(virgil_event_live PRIVATE virgil_net)
-  if(WIN32)
-    target_link_libraries(virgil_event_live PRIVATE wlanapi iphlpapi ws2_32 advapi32)
-  endif()
+# Event mode and the idle-sleep guard against the real system
+# (tests/event_live.cpp; changes routes, so CI runs it, not ctest).
+add_executable(virgil_event_live event_live.cpp ${CMAKE_SOURCE_DIR}/src/daemon/event_mode.cpp
+               ${CMAKE_SOURCE_DIR}/src/daemon/sleep_guard.cpp)
+target_include_directories(virgil_event_live PRIVATE ${CMAKE_SOURCE_DIR}/src/daemon)
+target_link_libraries(virgil_event_live PRIVATE virgil_net)
+if(APPLE)
+  target_link_libraries(virgil_event_live PRIVATE "-framework IOKit" "-framework CoreFoundation")
+elseif(WIN32)
+  target_link_libraries(virgil_event_live PRIVATE wlanapi iphlpapi ws2_32 advapi32)
 endif()

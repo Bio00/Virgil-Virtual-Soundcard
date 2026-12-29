@@ -1,0 +1,6 @@
+# The same right as 50-virgil.rules, for polkit before 0.106 (Ubuntu 22.04,
+# Debian 11), which does not read JavaScript rules.
+[Virgil event mode Wi-Fi]
+Identity=unix-user:virgil
+Action=org.freedesktop.NetworkManager.enable-disable-wifi
+ResultAny=yes

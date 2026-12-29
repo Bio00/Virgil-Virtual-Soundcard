@@ -3,7 +3,7 @@
 ## 0.9.6bio (2026-12-29)
 The first release of this fork for Windows, Linux and Raspberry Pi as well as macOS. The engine stays Inferno (upstream 0.9 moved to virgil-dante). Windows, Linux and Raspberry Pi builds pass their automated tests; they have not been tried on a real Dante network.
 
-- **Windows and Linux: what the macOS builds had.** *Event mode* (the default route off the Dante adapter and Wi-Fi off while Virgil runs, put back when it stops or at the next start after a crash), *no idle sleep while Virgil runs*, and in Virgil Control the latency presets, the network packet size, the event mode switches and *Check for updates*. On Linux event mode needs the packaged service (it now has `CAP_NET_ADMIN`; Wi-Fi off needs NetworkManager), not the portable folder.
+- **Windows and Linux: what the macOS builds had.** *Event mode* (the default route off the Dante adapter and Wi-Fi off while Virgil runs, put back when it stops or at the next start after a crash), *no idle sleep while Virgil runs*, and in Virgil Control the latency presets, the network packet size, the event mode switches and *Check for updates*. On Linux event mode needs the packaged service (it now has `CAP_NET_ADMIN`; Wi-Fi off needs NetworkManager; a polkit rule lets the service account switch it, nothing else), not the portable folder.
 - **Windows:** Dante Controller shows the adapter's traffic and errors.
 - **macOS: Dante Controller shows the real link speed** (it showed 1 Gbit/s whatever the adapter; as upstream 0.9.1).
 - **A failed start is tried again** (from upstream 0.9.1).

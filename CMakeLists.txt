@@ -234,6 +234,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   configure_file(packaging/linux/virgild.service.in ${CMAKE_BINARY_DIR}/virgild.service @ONLY)
   install(FILES ${CMAKE_BINARY_DIR}/virgild.service DESTINATION lib/systemd/system)
   install(FILES packaging/linux/polkit/50-virgil.rules DESTINATION ${CMAKE_INSTALL_DATADIR}/polkit-1/rules.d)
+  install(FILES packaging/linux/polkit/50-virgil.pkla DESTINATION /var/lib/polkit-1/localauthority/10-vendor.d)
   # Not installed as /etc/virgil/virgil.conf: the daemon rewrites that file,
   # so it is no package conffile. The package scripts (deb postinst, rpm
   # %post) copy this default there when it is missing.
@@ -297,6 +298,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
                               "%config(noreplace) /etc/xdg/autostart/virgil-control.desktop")
   set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION
       /etc/alsa /etc/alsa/conf.d /etc/xdg /etc/xdg/autostart /usr/lib/systemd /usr/lib/systemd/system
-      /usr/lib64/alsa-lib /usr/share/doc)
+      /usr/lib64/alsa-lib /usr/share/doc
+      /usr/share/polkit-1 /usr/share/polkit-1/rules.d /var/lib /var/lib/polkit-1
+      /var/lib/polkit-1/localauthority /var/lib/polkit-1/localauthority/10-vendor.d)
   include(CPack)
 endif()

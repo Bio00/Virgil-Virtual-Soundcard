@@ -64,6 +64,33 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
       - run: cmake --build build -j
       - run: ctest --test-dir build --output-on-failure
+      # The runner's own default route goes and comes back within seconds.
+      - name: Event mode on a real routing table
+        run: |
+          sudo mkdir -p "/Library/Application Support/Virgil"
+          sudo bash -euo pipefail <<'EOS'
+          defaults() { netstat -rn -f inet | awk '$1=="default"{print $2, $NF}' | sort; }
+          dev=$(route -n get default | awk '/interface:/{print $2}')
+          want=$(defaults)
+          echo "before: $want"
+          build/tests/virgil_event_live roundtrip "$dev"
+          [ "$(defaults)" = "$want" ]
+          build/tests/virgil_event_live crash "$dev"
+          gone=$(defaults)
+          build/virgild --event-restore
+          echo "during: $gone"
+          echo "after: $(defaults)"
+          ! grep -qw "$dev" <<<"$gone"
+          [ "$(defaults)" = "$want" ]
+          [ ! -e "/Library/Application Support/Virgil/event-state" ]
+          echo "event mode: removed, survived a crash, restored"
+          EOS
+      - name: Idle-sleep lock
+        run: |
+          build/tests/virgil_event_live awake &
+          sleep 3
+          pmset -g assertions | grep 'Virgil is on the Dante network'
+          wait
       - uses: actions/upload-artifact@v4
         with:
           name: VirgilAudio.driver

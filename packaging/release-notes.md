@@ -3,7 +3,7 @@
 ## New in this release
 - **Windows, Linux and Raspberry Pi builds of this fork**, next to macOS.
 - Windows and Linux get *event mode*, no idle sleep, latency presets, packet size and *Check for updates*.
-- macOS: Dante Controller shows the real link speed.
+- **macOS, new since 0.9.4bio:** *event mode* (pause AirDrop/AWDL, no internet route out of the Dante network, Wi-Fi off; all off by default) and Dante Controller shows the real link speed.
 - From upstream Virgil 0.8.6 to 0.9.1: Dante network view, a failed start is tried again, shorter capture hand-over, better latency suggestions.
 
 **Tested:** automated tests on the build machines. **Not yet tried:** the Windows, Linux and Raspberry Pi builds on a real Dante network; event mode on real Windows and Linux computers.
