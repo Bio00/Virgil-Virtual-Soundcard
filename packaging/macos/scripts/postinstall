@@ -37,7 +37,18 @@ fi
 
 chown root:wheel "$PLIST"
 chmod 644 "$PLIST"
-launchctl bootstrap system "$PLIST" 2>/dev/null || launchctl load -w "$PLIST" 2>/dev/null || true
+# Tried again for a few seconds: launchd may refuse while it is still busy with
+# the old service.
+i=0
+while ! launchctl print system/org.virgil.virgild >/dev/null 2>&1; do
+	launchctl bootstrap system "$PLIST" 2>/dev/null && break
+	i=$((i + 1))
+	if [ $i -ge 20 ]; then
+		launchctl load -w "$PLIST" 2>/dev/null || true
+		break
+	fi
+	sleep 0.5
+done
 
 # Load the new HAL plug-in. coreaudiod is relaunched by launchd.
 killall coreaudiod 2>/dev/null || true

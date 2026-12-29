@@ -4,6 +4,7 @@
 - **Windows, Linux and Raspberry Pi builds of this fork**, next to macOS.
 - Windows and Linux get *event mode*, no idle sleep, latency presets, packet size and *Check for updates*.
 - **macOS, new since 0.9.4bio:** *event mode* (pause AirDrop/AWDL, no internet route out of the Dante network, Wi-Fi off; all off by default) and Dante Controller shows the real link speed.
+- macOS: installing over an older version no longer leaves Virgil off until the next restart.
 - From upstream Virgil 0.8.6 to 0.9.1: Dante network view, a failed start is tried again, shorter capture hand-over, better latency suggestions.
 
 **Tested** on GitHub's machines: installed with the engine running on Windows, Ubuntu 22.04 and macOS (over 0.9.4bio); on Fedora installed only. **Not tried:** any of these builds, macOS included, on a real Dante network; event mode on real Windows and Linux computers; the Raspberry Pi installer. If 0.9.4bio works for you on a live job, keep it until you have tried this one.

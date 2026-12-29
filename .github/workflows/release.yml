@@ -212,18 +212,28 @@ jobs:
           set -euo pipefail
           old="$RUNNER_TEMP/previous"
           gh release download v0.9.4bio --repo "$GITHUB_REPOSITORY" -p '*-macos.pkg' -D "$old"
-          sudo installer -pkg "$old"/*.pkg -target /
-          sudo installer -pkg dist/*-macos.pkg -target /
           want=$(sed -n 's/^project([^ ]* VERSION \([0-9][0-9.]*\).*/\1/p' CMakeLists.txt | head -n 1)${VIRGIL_BUILD_SUFFIX:-bio}
-          ok=
-          for _ in $(seq 60); do
-            sleep 2
-            s=$(curl -fs http://127.0.0.1:8480/api/status) || continue
-            if [ "$(jq -r '.version+" "+.platform+" "+.status' <<<"$s")" = "$want macos running" ]; then ok=1; break; fi
+          running() {
+            s=
+            for _ in $(seq 40); do
+              sleep 2
+              s=$(curl -fs http://127.0.0.1:8480/api/status) || continue
+              [ "$(jq -r '.version+" "+.platform+" "+.status' <<<"$s")" != "$1 macos running" ] || return 0
+            done
+            echo "not running as $1: ${s:-no answer}"
+            sudo launchctl print system/org.virgil.virgild || true
+            cat /Library/Logs/Virgil/*.log
+            return 1
+          }
+          sudo installer -pkg "$old"/*.pkg -target /
+          running 0.9.4bio
+          # Over the old one, then over itself: the hand-over of the service
+          # failed now and then, not every time.
+          for n in 1 2 3 4 5 6; do
+            sudo installer -pkg dist/*-macos.pkg -target /
+            running "$want"
+            echo "install $n: running"
           done
-          echo "${s:-no answer}"
-          cat /Library/Logs/Virgil/*.log
-          [ -n "$ok" ]
 
   # The downloads themselves, installed as a user would, before anything is
   # published.

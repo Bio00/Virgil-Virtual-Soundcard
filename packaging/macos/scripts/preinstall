@@ -2,4 +2,11 @@
 # Stop a running virgild before its files are replaced.
 launchctl bootout system/org.virgil.virgild 2>/dev/null || \
 	launchctl unload /Library/LaunchDaemons/org.virgil.virgild.plist 2>/dev/null || true
+# The removal goes on after bootout returns: loading the new service before it
+# is over fails, and Virgil stayed off until the next restart. Wait (30 s max).
+i=0
+while [ $i -lt 60 ] && launchctl print system/org.virgil.virgild >/dev/null 2>&1; do
+	sleep 0.5
+	i=$((i + 1))
+done
 exit 0

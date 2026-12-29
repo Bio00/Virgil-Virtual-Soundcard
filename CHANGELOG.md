@@ -10,6 +10,7 @@ The first release of this fork for Windows, Linux and Raspberry Pi as well as ma
 - **macOS: Dante Controller shows the real link speed** (it showed 1 Gbit/s whatever the adapter; as upstream 0.9.1).
 - **macOS, event mode:** what could not be put back is kept and retried, a previous run's leftovers are undone before applying, and routes are checked after changing them.
 - The web panel hides the macOS-only settings on other systems.
+- **macOS: installing over an older version could leave Virgil off** until the next restart (the installer loaded the new service while the old one was still being removed; in earlier releases too).
 
 Also in this release, taken from upstream 0.8.6 to 0.9.1:
 - **Dante network view** in the control panel and at `/api/network`: every Dante device on the network and what it receives from whom, as a wiring diagram. View only.
