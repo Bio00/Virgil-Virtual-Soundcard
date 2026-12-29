@@ -225,16 +225,18 @@ jobs:
           $status = $null
           foreach ($i in 1..30) {
             Start-Sleep 2
-            try { $status = Invoke-RestMethod http://127.0.0.1:8480/api/status; break } catch {}
+            try { $status = Invoke-RestMethod http://127.0.0.1:8480/api/status } catch {}
+            if ($status.status -eq 'running') { break }
           }
           Get-Service Virgil
           if (-not $status) { Get-Content $env:ProgramData\Virgil\virgild.log; throw 'no answer from the service' }
           $status | ConvertTo-Json -Depth 4
+          Get-Content $env:ProgramData\Virgil\virgild.log
+          if ($status.status -ne 'running') { throw "engine $($status.status): $($status.error)" }
           $want = (Select-String -Path CMakeLists.txt -Pattern '^project\(\S+ VERSION ([0-9.]+)').Matches[0].Groups[1].Value
           $suffix = if ($env:VIRGIL_BUILD_SUFFIX) { $env:VIRGIL_BUILD_SUFFIX } else { 'bio' }
           if ($status.version -ne "$want$suffix") { throw "version $($status.version), expected $want$suffix" }
           if ($status.platform -ne 'windows') { throw "platform $($status.platform)" }
-          Get-Content $env:ProgramData\Virgil\virgild.log
           $dir = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Virgil', 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Virgil' -ErrorAction SilentlyContinue | Select-Object -First 1).InstallLocation
           $u = Start-Process "$dir\uninstall.exe" -ArgumentList '/S', "_?=$dir" -PassThru
           if (-not $u.WaitForExit(180000)) { throw 'the uninstaller did not finish' }
@@ -254,7 +256,7 @@ jobs:
           apt-get install -y -q network-manager "$PWD"/dist/virgil_*_amd64.deb
           trap 'journalctl -u virgild --no-pager | tail -n 60' EXIT
           wait_for() { for _ in $(seq 60); do if eval "$1"; then return 0; fi; sleep 1; done; echo "timed out: $1"; return 1; }
-          wait_for 'curl -fs http://127.0.0.1:8480/api/status >status.json'
+          wait_for 'curl -fs http://127.0.0.1:8480/api/status >status.json && grep -q "\"status\": *\"running\"" status.json'
           cat status.json; echo
           grep -q '"platform": *"linux"' status.json
           pid=$(systemctl show -p MainPID --value virgild)

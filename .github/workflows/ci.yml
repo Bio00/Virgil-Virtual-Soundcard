@@ -80,7 +80,7 @@ jobs:
           build/virgild --event-restore
           echo "during: $gone"
           echo "after: $(defaults)"
-          ! grep -qw "$dev" <<<"$gone"
+          if grep -qw "$dev" <<<"$gone"; then echo "the route was not removed"; exit 1; fi
           [ "$(defaults)" = "$want" ]
           [ ! -e "/Library/Application Support/Virgil/event-state" ]
           echo "event mode: removed, survived a crash, restored"
