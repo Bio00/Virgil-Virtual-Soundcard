@@ -39,6 +39,10 @@ struct UpdateCheck {
   std::string text;        // what to tell the user
 };
 
+// The releases in GitHub's answer to kUpdateReleasesApi. False if it is not a
+// release list (an error object, a cut-off answer).
+bool parse_releases(const std::string& json, std::vector<ReleaseInfo>* out);
+
 // current_version: VIRGIL_VERSION ("0.8.3-lowlat"); its release is tagged
 // "v" + it. The newest release (by publication time, drafts left out) is an
 // update when it is not this build and was published after it (or when this

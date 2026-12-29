@@ -263,6 +263,13 @@ HttpResponse ControlServer::status_json(bool local) {
   Json j;
   j.begin_obj();
   j.kv("version", VIRGIL_VERSION);
+#if defined(__APPLE__)
+  j.kv("platform", "macos");
+#elif defined(_WIN32)
+  j.kv("platform", "windows");
+#else
+  j.kv("platform", "linux");
+#endif
   j.kv("pid", (unsigned long long)process_id());  // of virgild (the portable apps restart it)
   j.kv("status", ctx_->status);
   j.kv("error", ctx_->error);

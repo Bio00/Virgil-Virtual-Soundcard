@@ -1,0 +1,7 @@
+// Event mode's "switch Wi-Fi off": lets the Virgil service account turn
+// NetworkManager's Wi-Fi radio off and on again, and nothing else.
+polkit.addRule(function(action, subject) {
+  if (action.id == "org.freedesktop.NetworkManager.enable-disable-wifi" && subject.user == "virgil") {
+    return polkit.Result.YES;
+  }
+});

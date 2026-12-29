@@ -254,7 +254,7 @@ footer { color: var(--muted); font-size: 12px; text-align: center; }
       <label>Network packets<select id="f-packet" data-key="tx_packet_frames" data-empty-removes="1">
         <option value="">Standard (up to 32 frames)</option><option value="16">Short, 16 frames (low latency)</option>
         <option value="8">Very short, 8 frames (lowest latency)</option></select></label>
-      <label>Output margin (apps, macOS)<select id="f-outmargin" data-key="output_margin_us" data-empty-removes="1">
+      <label data-mac>Output margin (apps, macOS)<select id="f-outmargin" data-key="output_margin_us" data-empty-removes="1">
         <option value="">10 ms (default, safe for music players)</option><option value="5000">5 ms</option>
         <option value="3000">3 ms</option><option value="2000">2 ms (pro audio apps)</option>
         <option value="1000">1 ms (pro audio apps, small buffers)</option></select></label>
@@ -267,14 +267,14 @@ footer { color: var(--muted); font-size: 12px; text-align: center; }
         Become clock leader when no Dante device provides one</label>
       <label class="check"><input id="f-wifi" type="checkbox" data-key="wifi" data-section="ptp" data-conv="bool">
         Wi-Fi network (steadier clock; takes a few minutes to lock)</label>
-      <label class="check" title="Keeps awdl0 off while Virgil runs: AirDrop, AirPlay to nearby devices, Sidecar and Universal Control stop working meanwhile. Turned back on when Virgil stops."><input id="f-awdl" type="checkbox" data-key="pause_awdl" data-conv="bool">
+      <label data-mac class="check" title="Keeps awdl0 off while Virgil runs: AirDrop, AirPlay to nearby devices, Sidecar and Universal Control stop working meanwhile. Turned back on when Virgil stops."><input id="f-awdl" type="checkbox" data-key="pause_awdl" data-conv="bool">
         Pause AirDrop/AWDL while Virgil runs (macOS; steadier at low latency)</label>
-      <label class="check" title="The audio engine and the Dante threads each join their own Audio Workgroup interval, so macOS knows every cycle's deadline (fast cores, enough clock). Compare the dropout log with and without it."><input id="f-workgroup" type="checkbox" data-key="audio_workgroup" data-conv="bool">
+      <label data-mac class="check" title="The audio engine and the Dante threads each join their own Audio Workgroup interval, so macOS knows every cycle's deadline (fast cores, enough clock). Compare the dropout log with and without it."><input id="f-workgroup" type="checkbox" data-key="audio_workgroup" data-conv="bool">
         Audio threads in an Audio Workgroup (macOS, as Core Audio apps; experimental)</label>
-      <p class="sub" style="color:var(--muted);font-size:12.5px;margin:6px 0 0;grid-column:1/-1"><b>Event mode</b> (macOS): things kept away from the Dante network while Virgil runs, put back when it stops. Only changeable on this computer, not from a remote one.</p>
-      <label class="check" title="One switch for the group below. Applied when the audio engine starts, undone when it stops (and at the next start if the Mac crashed)."><input id="f-ev-mode" type="checkbox" data-key="mode" data-section="event" data-conv="bool">
+      <p class="sub" style="color:var(--muted);font-size:12.5px;margin:6px 0 0;grid-column:1/-1"><b>Event mode</b>: things kept away from the Dante network while Virgil runs, put back when it stops. Only changeable on this computer, not from a remote one.</p>
+      <label class="check" title="One switch for the group below. Applied when the audio engine starts, undone when it stops (and at the next start after a crash)."><input id="f-ev-mode" type="checkbox" data-key="mode" data-section="event" data-conv="bool">
         Event mode: apply the items below while Virgil runs</label>
-      <label class="check" title="Keeps awdl0 off: AirDrop, AirPlay to nearby devices, Sidecar and Universal Control stop working meanwhile."><input id="f-ev-awdl" type="checkbox" data-key="pause_awdl" data-section="event" data-conv="bool">
+      <label data-mac class="check" title="Keeps awdl0 off: AirDrop, AirPlay to nearby devices, Sidecar and Universal Control stop working meanwhile."><input id="f-ev-awdl" type="checkbox" data-key="pause_awdl" data-section="event" data-conv="bool">
         Pause AirDrop/AWDL</label>
       <label class="check" title="Removes the default routes that leave by the Dante interface, so background programs (licence checks, updates, cloud sync) cannot send over it. Dante, clock and discovery on its subnet keep working. Needs a Dante network without a router in between. Put back when Virgil stops."><input id="f-ev-route" type="checkbox" data-key="no_default_route" data-section="event" data-conv="bool">
         No internet route out of the Dante network</label>
@@ -948,6 +948,9 @@ let failures = 0;
 async function pollStatus() {
   try {
     S.status = await api("/api/status"); failures = 0;
+    // Settings that only macOS has are not shown elsewhere.
+    const mac = !S.status.platform || S.status.platform === "macos";
+    document.querySelectorAll("label[data-mac]").forEach(l => l.style.display = mac ? "" : "none");
     document.body.classList.remove("offline"); render(S.status);
   } catch (e) {
     if (++failures >= 2) { document.body.classList.add("offline"); setPill("bad", "Service not running"); }

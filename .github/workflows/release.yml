@@ -51,6 +51,7 @@ jobs:
           [ -n "$TAG" ] || { echo "No release version: build only."; exit 0; }
           want=$(sed -n 's/^project([^ ]* VERSION \([0-9][0-9.]*\).*/\1/p' CMakeLists.txt | head -n 1)
           have=${TAG#v}
+          have=${have%bio}
           if [ -z "$want" ]; then
             echo "::error::Could not read project(VERSION) from CMakeLists.txt"
             exit 1
@@ -204,10 +205,15 @@ jobs:
         with: { name: macos, path: "dist/*" }
 
   publish:
-    # Runs when every selected platform built; platforms left out are skipped.
+    # Runs when every selected platform built. A job GitHub finds no machine for
+    # ends as "cancelled", not "failure", and only a run limited to one platform
+    # may skip any. A run by hand publishes only with a version.
     if: >-
       ${{ !cancelled() && !contains(needs.*.result, 'failure') &&
-          (startsWith(github.ref, 'refs/tags/v') ||
+          !contains(needs.*.result, 'cancelled') &&
+          (!contains(needs.*.result, 'skipped') ||
+           (github.event.inputs.platforms != '' && github.event.inputs.platforms != 'all')) &&
+          ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
            (github.event_name == 'workflow_dispatch' && startsWith(github.event.inputs.version, 'v'))) }}
     needs: [version-check, linux-packages, linux-portable, raspberry-pi, windows, macos]
     runs-on: ubuntu-24.04
@@ -236,7 +242,7 @@ jobs:
             notes=$RUNNER_TEMP/notes.md
           fi
           prerelease=""
-          case "$TAG" in v0.*) prerelease="--prerelease" ;; esac
+          case "$TAG" in v0.*bio) ;; v0.*) prerelease="--prerelease" ;; esac
           # A draft has no tag yet; publishing it on GitHub creates the tag.
           draft=""
           [ "$DRAFT" = true ] && draft="--draft"
@@ -247,5 +253,5 @@ jobs:
           fi
           gh release create "$TAG" dist/* \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Virgil $TAG" --notes-file "$notes" --generate-notes \
+            --title "VVS ${TAG#v}" --notes-file "$notes" \
             $prerelease $draft

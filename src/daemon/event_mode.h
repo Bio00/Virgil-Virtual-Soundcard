@@ -1,4 +1,4 @@
-// macOS "event mode" ([event] in the configuration): while the audio engine
+// "Event mode" ([event] in the configuration): while the audio engine
 // runs, keeps things away from the Dante interface that can hold Virgil's
 // network threads (the kernel's send() blocking for milliseconds is a
 // dropout at a low transmit latency):
@@ -11,6 +11,9 @@
 //   wifi_off          switches Wi-Fi off. Off by default: a Wi-Fi mixing app
 //                     or the remote web panel may need it.
 //   pause_awdl        see awdl.h (handled there).
+// Linux does the same with `ip route` and NetworkManager (the service has
+// CAP_NET_ADMIN), Windows with the IP Helper API and the WLAN service; there
+// the route's ifname is the adapter's LUID and the state is in the registry.
 // Every change is reversible. Before changing anything the guard writes what
 // it is about to undo to a file only root can write; the next start of
 // virgild (or `virgild --event-restore`, which the uninstaller runs) puts
@@ -31,6 +34,7 @@ struct EventRoute {
   bool scoped = false;     // flag I: tied to its interface (ifscope)
   std::string ifname;
   std::string gateway;     // numeric, e.g. 10.0.200.1 or fe80::1%en18
+  unsigned metric = 0;     // Linux and Windows: put back with the same metric
 };
 
 // Interface names the guard will pass to a command: letters then digits.

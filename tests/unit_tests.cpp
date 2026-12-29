@@ -827,6 +827,15 @@ TEST(update_check_picks_newer_release) {
   CHECK(!vc::pick_update("0.8.3", {}).available);
 }
 
+TEST(update_release_list) {
+  std::vector<vc::ReleaseInfo> r;
+  CHECK(vc::parse_releases("[{\"tag_name\":\"v9.0.0bio\",\"published_at\":\"2030-01-01T00:00:00Z\",\"draft\":false}]", &r));
+  CHECK(r.size() == 1 && r[0].tag == "v9.0.0bio" && !r[0].draft);
+  CHECK(vc::pick_update("0.9.6bio", r).available);
+  CHECK(!vc::parse_releases("{\"message\":\"rate limit\"}", &r));
+  CHECK(!vc::parse_releases("", &r));
+}
+
 TEST(update_check_mac_installer) {
   const std::string hex(64, 'a');
   CHECK(vc::parse_sha256_digest("sha256:" + std::string(64, 'A')) == hex);

@@ -1,4 +1,12 @@
-**Virgil** (**V**irtual **I**nterface **R**outing **G**ateway for **I**nferno-based **L**ow-latency audio) is a free, open-source virtual soundcard for Dante® networks. It appears as a device that Dante-compatible routing software can route, and your audio apps see an ordinary soundcard (ASIO, Core Audio, ALSA). Network compatibility comes from [Inferno](https://github.com/teodly/inferno), an independent open-source project. See [CHANGELOG.md](https://github.com/Audbol/Virgil-Virtual-Soundcard/blob/HEAD/CHANGELOG.md) for what changed.
+**VVS 0.9.6bio**, a fork of [Audbol's Virgil](https://github.com/Audbol/Virgil-Virtual-Soundcard): a free, open-source virtual soundcard for Dante® networks, on the [Inferno](https://github.com/teodly/inferno) engine. Changes: [CHANGELOG.md](https://github.com/Bio00/Virgil-Virtual-Soundcard/blob/v0.9.6bio/CHANGELOG.md).
+
+## New in this release
+- **Windows, Linux and Raspberry Pi builds of this fork**, next to macOS.
+- Windows and Linux get *event mode*, no idle sleep, latency presets, packet size and *Check for updates*.
+- macOS: Dante Controller shows the real link speed.
+- From upstream Virgil 0.8.6 to 0.9.1: Dante network view, a failed start is tried again, shorter capture hand-over, better latency suggestions.
+
+**Tested:** automated tests on the build machines. **Not yet tried:** the Windows, Linux and Raspberry Pi builds on a real Dante network; event mode on real Windows and Linux computers.
 
 ## Downloads
 
@@ -14,8 +22,6 @@
 | **Raspberry Pi** (64-bit Raspberry Pi OS 12+) | `Virgil-*-raspberry-pi-installer.sh` | Download it on the Pi, open **Terminal** (don't double-click the file; that opens it in a text editor) and run `bash ~/Downloads/Virgil-*-raspberry-pi-installer.sh`. It installs Virgil, names the device `Virgil-<hostname>`, picks the wired network port, sets the CPU for low latency and starts the service, then tells you how to open the control panel. Use wired Ethernet. |
 | Raspberry Pi, package only | `virgil_*_arm64.deb` | `sudo apt install ./virgil_*_arm64.deb` (no automatic setup). |
 | Raspberry Pi / arm64, no install | `Virgil-*-linux-arm64.tar.gz` | As for the Linux tarball. |
-
-Windows and the Raspberry Pi are in daily use, and macOS users run it too. The newest features are less proven: audio interface inputs and outputs (ASIO on Windows, Core Audio on macOS), desktop audio on macOS and Linux, the 0.5 ms mixing tick, the app windows that replace the browser pages, and the Wi-Fi settings (latencies up to 200 ms, the Wi-Fi clock filter; see *Dante over Wi-Fi* in the README) pass their automated tests but have seen little real-world use yet, so reports are welcome (Settings › Dropouts and diagnostics… › Save report…).
 
 **Updating:** install the new version on every computer that runs Virgil; its drivers and service must be the same version.
 

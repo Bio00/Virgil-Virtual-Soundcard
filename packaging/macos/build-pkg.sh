@@ -15,10 +15,10 @@ cd "$(dirname "$0")/../.."
 build=build-macos-release
 cmake -S . -B "$build" -DCMAKE_BUILD_TYPE=Release -DVIRGIL_BUILD_TESTS=OFF \
 	-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
-	-DVIRGIL_VERSION_SUFFIX="${VIRGIL_BUILD_SUFFIX:-}"
+	-DVIRGIL_VERSION_SUFFIX="${VIRGIL_BUILD_SUFFIX:-bio}"
 cmake --build "$build" -j
 version=$(sed -n 's/^CMAKE_PROJECT_VERSION:STATIC=//p' "$build/CMakeCache.txt")
-label="$version${VIRGIL_BUILD_SUFFIX:-}"
+label="$version${VIRGIL_BUILD_SUFFIX:-bio}"
 
 stage=$(mktemp -d)
 root="$stage/root"

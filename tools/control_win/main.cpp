@@ -22,6 +22,7 @@
 #include <dwrite.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <winhttp.h>
 #include <wincodec.h>
 
 #include <algorithm>
@@ -45,6 +46,7 @@
 #include "diagnostics_model.h"
 #include "resource.h"
 #include "settings_model.h"
+#include "update_check.h"
 
 namespace {
 
@@ -105,11 +107,12 @@ const UINT WM_APP_STATUS = WM_APP + 1, WM_APP_TRAY = WM_APP + 2, WM_APP_SHOW = W
            // Results of the panels' requests (lParam: the result, owned by the receiver).
            WM_APP_DIAG = WM_APP + 20, WM_APP_REPORT = WM_APP + 21, WM_APP_CLEARED = WM_APP + 22,
            WM_APP_NAMES = WM_APP + 23, WM_APP_NAMES_SAVED = WM_APP + 24, WM_APP_CONF = WM_APP + 25,
-           WM_APP_CONF_SAVED = WM_APP + 26;
+           WM_APP_CONF_SAVED = WM_APP + 26,
+           WM_APP_UPDATE = WM_APP + 30;  // the release list arrived (wParam: quiet, lParam: std::string*)
 const UINT kTrayId = 1;
 enum {
   ID_OPEN = 100, ID_SETTINGS, ID_RESTART, ID_LOG, ID_AUTOSTART, ID_QUIT, ID_ABOUT, ID_DIAG, ID_STOP, ID_START,
-  ID_DESKTOP, ID_NAMES, ID_EDITCONF
+  ID_DESKTOP, ID_NAMES, ID_EDITCONF, ID_UPDATE
 };
 
 HINSTANCE g_inst;
@@ -801,6 +804,7 @@ void tray_menu() {
   AppendMenuW(m, MF_STRING, ID_LOG, L"Open log");
   AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(m, MF_STRING | (autostart_enabled() ? MF_CHECKED : 0), ID_AUTOSTART, L"Start with Windows");
+  AppendMenuW(m, MF_STRING, ID_UPDATE, L"Check for updates\u2026");
   AppendMenuW(m, MF_STRING, ID_ABOUT, L"About Virgil\u2026");
   AppendMenuW(m, MF_STRING, ID_QUIT, L"Quit Virgil Control");
   SetMenuDefaultItem(m, ID_OPEN, FALSE);
@@ -824,6 +828,76 @@ da::ChannelInfo desktop_channels() {
   return c;
 }
 
+// ---- updates (GitHub releases, see update_check.h) ----
+
+// The release list over HTTPS; "" when it cannot be had.
+std::string fetch_releases() {
+  std::string body;
+  const std::wstring url = widen(vc::kUpdateReleasesApi);
+  URL_COMPONENTS u{};
+  u.dwStructSize = sizeof u;
+  wchar_t host[256] = L"", path[1024] = L"";
+  u.lpszHostName = host;
+  u.dwHostNameLength = 255;
+  u.lpszUrlPath = path;
+  u.dwUrlPathLength = 512;
+  wchar_t extra[512] = L"";
+  u.lpszExtraInfo = extra;
+  u.dwExtraInfoLength = 511;
+  if (!WinHttpCrackUrl(url.c_str(), 0, 0, &u) || u.nScheme != INTERNET_SCHEME_HTTPS) return body;
+  wcscat(path, extra);
+  const HINTERNET s = WinHttpOpen(L"Virgil-Control", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, nullptr, nullptr, 0);
+  if (!s) return body;
+  WinHttpSetTimeouts(s, 10000, 10000, 10000, 15000);
+  const HINTERNET c = WinHttpConnect(s, host, u.nPort, 0);
+  const HINTERNET r = c ? WinHttpOpenRequest(c, L"GET", path, nullptr, nullptr, nullptr, WINHTTP_FLAG_SECURE) : nullptr;
+  DWORD status = 0, size = sizeof status;
+  if (r && WinHttpSendRequest(r, L"Accept: application/vnd.github+json\r\n", DWORD(-1), nullptr, 0, 0, 0) &&
+      WinHttpReceiveResponse(r, nullptr) &&
+      WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &size, nullptr) &&
+      status == 200) {
+    char buf[8192];
+    DWORD got = 0;
+    while (body.size() < (4u << 20) && WinHttpReadData(r, buf, sizeof buf, &got) && got) body.append(buf, got);
+  }
+  if (r) WinHttpCloseHandle(r);
+  if (c) WinHttpCloseHandle(c);
+  WinHttpCloseHandle(s);
+  return body;
+}
+
+// quiet: the check at start, which speaks only when there is a newer release.
+void check_updates(bool quiet) {
+  const HWND target = g_hwnd;
+  std::thread([target, quiet] {
+    std::unique_ptr<std::string> r(new std::string(fetch_releases()));
+    if (PostMessageW(target, WM_APP_UPDATE, quiet ? 1 : 0, reinterpret_cast<LPARAM>(r.get()))) r.release();
+  }).detach();
+}
+
+void updates_arrived(const std::string& body, bool quiet) {
+  std::vector<vc::ReleaseInfo> releases;
+  if (!vc::parse_releases(body, &releases)) {
+    if (!quiet)
+      MessageBoxW(g_hwnd, L"Could not check for updates: GitHub did not answer with the release list.", L"Virgil",
+                  MB_ICONINFORMATION);
+    return;
+  }
+  const vc::UpdateCheck u = vc::pick_update(VIRGIL_VERSION, releases);
+  if (quiet && !u.available) return;
+  static bool asking = false;
+  if (asking) return;
+  asking = true;
+  if (!u.available) {
+    MessageBoxW(g_hwnd, widen(u.text).c_str(), L"Virgil", MB_ICONINFORMATION);
+  } else if (MessageBoxW(g_hwnd, widen(u.text + "\n\nOpen the download page?").c_str(), L"Virgil update",
+                         MB_YESNO | MB_ICONINFORMATION) == IDYES) {
+    const std::string page = u.latest.url.empty() ? std::string(vc::kUpdateReleasesPage) : u.latest.url;
+    ShellExecuteW(g_hwnd, L"open", widen(page).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+  }
+  asking = false;
+}
+
 void command(int id) {
   if (id == ID_SETTINGS && g_settings_dlg) {  // already open: bring it up instead of a second one
     SetForegroundWindow(g_settings_dlg);
@@ -842,6 +916,7 @@ void command(int id) {
                                      desktop_channels);
       break;
     case ID_RESTART: restart_engine(); break;
+    case ID_UPDATE: check_updates(false); break;
     case ID_STOP: {
       static bool asking = false;  // the tray menu stays usable while the question is up
       if (asking) break;
@@ -1038,6 +1113,35 @@ void settings_remote_update(HWND d, const SettingsData& data) {
   SetDlgItemTextW(d, IDC_REMOTE_INFO, info.c_str());
 }
 
+// The latency, clock and event controls from a form (on opening, and after a
+// preset filled it).
+void settings_fill_latency(HWND d, const SettingsData& data, const vc::SettingsForm& f) {
+  SetDlgItemTextW(d, IDC_RXLAT, widen(f.rx_latency_ms).c_str());
+  SetDlgItemTextW(d, IDC_TXLAT, widen(f.tx_latency_ms).c_str());
+  SendDlgItemMessageW(d, IDC_TICK, CB_RESETCONTENT, 0, 0);
+  for (const auto& l : vc::tick_labels(f)) combo_add(d, IDC_TICK, widen(l));
+  SendDlgItemMessageW(d, IDC_TICK, CB_SETCURSEL, WPARAM(vc::tick_index(f)), 0);
+  SendDlgItemMessageW(d, IDC_PACKET, CB_RESETCONTENT, 0, 0);
+  for (const auto& l : vc::packet_labels(f)) combo_add(d, IDC_PACKET, widen(l));
+  SendDlgItemMessageW(d, IDC_PACKET, CB_SETCURSEL, WPARAM(vc::packet_index(f)), 0);
+  settings_tick_update(d, data);  // transmit latency presets, minimum and suggestion
+  settings_txwarn_update(d, data, get_text(d, IDC_TXLAT));
+}
+
+// The event items follow the master switch.
+void settings_event_update(HWND d) {
+  const BOOL on = IsDlgButtonChecked(d, IDC_EV_MODE) == BST_CHECKED;
+  EnableWindow(GetDlgItem(d, IDC_EV_ROUTE), on);
+  EnableWindow(GetDlgItem(d, IDC_EV_WIFI), on);
+}
+
+// Packet size as chosen: the transmit latency's minimum depends on it.
+void settings_packet_changed(HWND d, SettingsData& data) {
+  const int sel = int(SendDlgItemMessageW(d, IDC_PACKET, CB_GETCURSEL, 0, 0));
+  data.form.tx_packet_frames = vc::packet_of_index(data.form, sel < 0 ? 0 : sel);
+  settings_tick_update(d, data);
+}
+
 INT_PTR CALLBACK settings_proc(HWND d, UINT msg, WPARAM wp, LPARAM lp) {
   switch (msg) {
     case WM_INITDIALOG: {
@@ -1059,12 +1163,11 @@ INT_PTR CALLBACK settings_proc(HWND d, UINT msg, WPARAM wp, LPARAM lp) {
       SetDlgItemTextW(d, IDC_TXCH, std::to_wstring(f.tx_channels).c_str());
       SetDlgItemTextW(d, IDC_RXCH, std::to_wstring(f.rx_channels).c_str());
       for (const char* v : vc::kRxLatencies) combo_add(d, IDC_RXLAT, widen(v));
-      SetDlgItemTextW(d, IDC_RXLAT, widen(f.rx_latency_ms).c_str());
-      SetDlgItemTextW(d, IDC_TXLAT, widen(f.tx_latency_ms).c_str());
-      for (const auto& l : vc::tick_labels(f)) combo_add(d, IDC_TICK, widen(l));
-      SendDlgItemMessageW(d, IDC_TICK, CB_SETCURSEL, WPARAM(vc::tick_index(f)), 0);
-      settings_tick_update(d, data);  // transmit latency presets, minimum and suggestion
-      settings_txwarn_update(d, data, get_text(d, IDC_TXLAT));
+      settings_fill_latency(d, data, f);
+      CheckDlgButton(d, IDC_EV_MODE, f.event_mode ? BST_CHECKED : BST_UNCHECKED);
+      CheckDlgButton(d, IDC_EV_ROUTE, f.event_no_default_route ? BST_CHECKED : BST_UNCHECKED);
+      CheckDlgButton(d, IDC_EV_WIFI, f.event_wifi_off ? BST_CHECKED : BST_UNCHECKED);
+      settings_event_update(d);
       combo_add(d, IDC_CLOCK, L"Follow the Dante clock leader (PTP)");
       combo_add(d, IDC_CLOCK, L"Local clock only (testing)");
       SendDlgItemMessageW(d, IDC_CLOCK, CB_SETCURSEL, f.local_clock ? 1 : 0, 0);
@@ -1119,6 +1222,22 @@ INT_PTR CALLBACK settings_proc(HWND d, UINT msg, WPARAM wp, LPARAM lp) {
         settings_remote_update(d, *data);
         return TRUE;
       }
+      if (LOWORD(wp) == IDC_EV_MODE) {
+        settings_event_update(d);
+        return TRUE;
+      }
+      if (LOWORD(wp) == IDC_PACKET && HIWORD(wp) == CBN_SELCHANGE) {
+        settings_packet_changed(d, *data);
+        return TRUE;
+      }
+      if (LOWORD(wp) >= IDC_PRESET_SUPER && LOWORD(wp) <= IDC_PRESET_STANDARD) {  // fills; Apply saves
+        vc::SettingsForm& f = data->form;
+        vc::apply_preset(f, vc::Preset(LOWORD(wp) - IDC_PRESET_SUPER));
+        settings_fill_latency(d, *data, f);
+        CheckDlgButton(d, IDC_WIFI, f.wifi ? BST_CHECKED : BST_UNCHECKED);
+        CheckDlgButton(d, IDC_MASTER, f.master_capable ? BST_CHECKED : BST_UNCHECKED);
+        return TRUE;
+      }
       if (LOWORD(wp) == IDC_TICK && HIWORD(wp) == CBN_SELCHANGE) {
         settings_tick_update(d, *data);
         return TRUE;
@@ -1165,6 +1284,9 @@ INT_PTR CALLBACK settings_proc(HWND d, UINT msg, WPARAM wp, LPARAM lp) {
           SetFocus(GetDlgItem(d, IDC_TXLAT));
           return TRUE;
         }
+        f.event_mode = IsDlgButtonChecked(d, IDC_EV_MODE) == BST_CHECKED;
+        f.event_no_default_route = IsDlgButtonChecked(d, IDC_EV_ROUTE) == BST_CHECKED;
+        f.event_wifi_off = IsDlgButtonChecked(d, IDC_EV_WIFI) == BST_CHECKED;
         f.local_clock = SendDlgItemMessageW(d, IDC_CLOCK, CB_GETCURSEL, 0, 0) == 1;
         f.master_capable = IsDlgButtonChecked(d, IDC_MASTER) == BST_CHECKED;
         f.wifi = IsDlgButtonChecked(d, IDC_WIFI) == BST_CHECKED;
@@ -2650,6 +2772,11 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_APP_SHOW:
       show_window();
       return 0;
+    case WM_APP_UPDATE: {
+      const std::unique_ptr<std::string> body(reinterpret_cast<std::string*>(lp));
+      updates_arrived(*body, wp != 0);
+      return 0;
+    }
     case WM_APP_DONE:
       job_done(std::unique_ptr<Job>(reinterpret_cast<Job*>(lp)));
       return 0;
@@ -2776,6 +2903,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdline, int) {
   g_desktop->start(da::load_settings(nullptr));
   std::thread poller(poll_thread);
   if (!tray_only) show_window();
+  check_updates(true);
 
   MSG m;
   while (GetMessageW(&m, nullptr, 0, 0) > 0) {

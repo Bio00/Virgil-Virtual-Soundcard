@@ -1,3 +1,4 @@
 if [ "$1" -eq 0 ] && [ -d /run/systemd/system ]; then
 	systemctl disable --now virgild.service >/dev/null 2>&1 || :
+	/usr/bin/virgild --event-restore >/dev/null 2>&1 || :
 fi

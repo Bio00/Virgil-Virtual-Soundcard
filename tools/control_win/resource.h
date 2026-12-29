@@ -26,6 +26,16 @@
 #define IDC_TXSUG_APPLY 1023
 #define IDC_WIFI 1024
 #define IDC_TXWARN 1025
+#define IDC_PACKET 1026
+#define IDC_EV_MODE 1027
+#define IDC_EV_ROUTE 1028
+#define IDC_EV_WIFI 1029
+// Presets, in vc::Preset's order.
+#define IDC_PRESET_SUPER 1040
+#define IDC_PRESET_LOW 1041
+#define IDC_PRESET_BALANCED 1042
+#define IDC_PRESET_WIFI 1043
+#define IDC_PRESET_STANDARD 1044
 
 // Dropouts and diagnostics, channel names and configuration editor windows
 // (main.cpp).

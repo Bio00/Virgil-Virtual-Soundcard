@@ -41,6 +41,7 @@
 #include "desktop_audio_gtk.h"
 #include "panels_gtk.h"
 #include "settings_model.h"
+#include "update_check.h"
 #include "view.h"
 
 #ifndef VIRGIL_VERSION
@@ -754,6 +755,40 @@ void show_desktop_audio() {
   if (g_desktop) dagtk::show(parent_window(), g_logo, *g_desktop, desktop_channels);
 }
 
+// ---- updates (GitHub releases, see update_check.h) ----
+
+// quiet: the check at start, which speaks only when there is a newer release.
+void check_updates(bool quiet) {
+  run_async<std::string>(
+      [] {
+        std::string body;
+        const std::string url = vc::kUpdateReleasesApi;
+        if (run({"curl", "-fsS", "--max-time", "15", "-A", "Virgil-Control", url}, &body) != 0) {
+          body.clear();
+          if (run({"wget", "-q", "-T", "15", "-U", "Virgil-Control", "-O", "-", url}, &body) != 0) body.clear();
+        }
+        return body;
+      },
+      [quiet](const std::string& body) {
+        std::vector<vc::ReleaseInfo> releases;
+        if (!vc::parse_releases(body, &releases)) {
+          if (!quiet)
+            message(GTK_MESSAGE_INFO,
+                    "Could not check for updates (no network, or neither curl nor wget is installed).");
+          return;
+        }
+        const vc::UpdateCheck u = vc::pick_update(VIRGIL_VERSION, releases);
+        if (!u.available) {
+          if (!quiet) message(GTK_MESSAGE_INFO, u.text);
+          return;
+        }
+        const std::string page = u.latest.url.empty() ? std::string(vc::kUpdateReleasesPage) : u.latest.url;
+        if (quiet) notify("Virgil update", u.text);
+        else message(GTK_MESSAGE_INFO, u.text + "\n\n" + page);
+      });
+}
+void check_updates_now() { check_updates(false); }
+
 void show_about() {
   GtkWidget* d = gtk_about_dialog_new();
   GtkAboutDialog* a = GTK_ABOUT_DIALOG(d);
@@ -764,7 +799,7 @@ void show_about() {
          "A virtual soundcard for Dante® networks, built on Inferno. Independent project: not affiliated "
          "with or endorsed by Audinate. Dante is a registered trademark of Audinate Pty Ltd.");
   gtk_about_dialog_set_license_type(a, GTK_LICENSE_GPL_3_0);
-  gtk_about_dialog_set_website(a, "https://github.com/Audbol/Virgil-Virtual-Soundcard");
+  gtk_about_dialog_set_website(a, "https://github.com/Bio00/Virgil-Virtual-Soundcard");
   if (g_logo) gtk_about_dialog_set_logo(a, g_logo);
   gtk_dialog_run(GTK_DIALOG(d));
   gtk_widget_destroy(d);
@@ -815,6 +850,7 @@ constexpr int kResponseConfig = 3;
 // which may finish after the dialog was closed.
 struct SettingsUi {
   GtkWidget *d = nullptr, *name, *iface, *rate, *txch, *rxch, *rxl, *txl, *clock, *master, *wifi, *remote, *password, *err;
+  GtkWidget *packet, *ev_mode, *ev_route, *ev_wifi;
   GtkWidget *tick, *txl_label, *txl_warn, *sug_label, *sug_button;
   std::vector<GtkWidget*> more;  // Dropouts and diagnostics…, Channel names…, Edit configuration…
   vc::SettingsForm f;
@@ -857,6 +893,23 @@ void settings_txl_changed(SettingsUi& ui) {
   gtk_widget_set_visible(ui.txl_warn, !warning.empty());
 }
 
+// The latency and clock controls from the form (after a preset filled it).
+void settings_fill_latency(SettingsUi& ui) {
+  const vc::SettingsForm f = ui.f;  // the "changed" handlers write ui.f
+  gtk_entry_set_text(GTK_ENTRY(gtk_bin_get_child(GTK_BIN(ui.rxl))), f.rx_latency_ms.c_str());
+  gtk_entry_set_text(GTK_ENTRY(gtk_bin_get_child(GTK_BIN(ui.txl))), f.tx_latency_ms.c_str());
+  gtk_combo_box_text_remove_all(GTK_COMBO_BOX_TEXT(ui.tick));
+  for (const auto& l : vc::tick_labels(f)) gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(ui.tick), l.c_str());
+  gtk_combo_box_set_active(GTK_COMBO_BOX(ui.tick), vc::tick_index(f));
+  gtk_combo_box_text_remove_all(GTK_COMBO_BOX_TEXT(ui.packet));
+  for (const auto& l : vc::packet_labels(f)) gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(ui.packet), l.c_str());
+  gtk_combo_box_set_active(GTK_COMBO_BOX(ui.packet), vc::packet_index(f));
+  gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(ui.wifi), f.wifi);
+  gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(ui.master), f.master_capable);
+  settings_tick_changed(ui);
+  settings_txl_changed(ui);
+}
+
 void on_settings_response(GtkDialog*, int response, gpointer) {
   const std::shared_ptr<SettingsUi> ui = g_settings;
   if (!ui || !ui->d || ui->applying) return;  // closing waits for Apply to finish
@@ -879,6 +932,9 @@ void on_settings_response(GtkDialog*, int response, gpointer) {
   f.rx_latency_ms = gtk_entry_get_text(GTK_ENTRY(gtk_bin_get_child(GTK_BIN(ui->rxl))));
   f.tx_latency_ms = gtk_entry_get_text(GTK_ENTRY(gtk_bin_get_child(GTK_BIN(ui->txl))));
   f.tick_us = vc::tick_of_index(f, gtk_combo_box_get_active(GTK_COMBO_BOX(ui->tick)));
+  f.event_mode = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(ui->ev_mode));
+  f.event_no_default_route = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(ui->ev_route));
+  f.event_wifi_off = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(ui->ev_wifi));
   f.local_clock = gtk_combo_box_get_active(GTK_COMBO_BOX(ui->clock)) == 1;
   f.master_capable = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(ui->master));
   f.wifi = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(ui->wifi));
@@ -983,6 +1039,28 @@ void build_settings(const std::string& conf, const std::vector<vc::Interface>& i
   GtkWidget* rxl = ui->rxl = gtk_combo_box_text_new_with_entry();
   for (const char* v : vc::kRxLatencies) gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(rxl), v);
   gtk_entry_set_text(GTK_ENTRY(gtk_bin_get_child(GTK_BIN(rxl))), f.rx_latency_ms.c_str());
+  {
+    GtkWidget* presets = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+    const struct { const char* text; vc::Preset p; } all[] = {{"Super low", vc::Preset::SuperLowLatency},
+                                                           {"Low", vc::Preset::LowLatency},
+                                                           {"Balanced", vc::Preset::Balanced},
+                                                           {"Standard", vc::Preset::Standard},
+                                                           {"Wi-Fi", vc::Preset::WiFi}};
+    for (const auto& pr : all) {
+      GtkWidget* b = gtk_button_new_with_label(pr.text);
+      g_object_set_data(G_OBJECT(b), "vg-preset", GINT_TO_POINTER(int(pr.p)));
+      g_signal_connect(b, "clicked", G_CALLBACK(+[](GtkButton* btn, gpointer) {
+                         if (!g_settings || !g_settings->d) return;
+                         vc::apply_preset(g_settings->f,
+                                          vc::Preset(GPOINTER_TO_INT(g_object_get_data(G_OBJECT(btn), "vg-preset"))));
+                         settings_fill_latency(*g_settings);
+                       }),
+                       nullptr);
+      gtk_box_pack_start(GTK_BOX(presets), b, FALSE, FALSE, 0);
+    }
+    gtk_grid_attach(GTK_GRID(grid), label("Presets:"), 0, row, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), presets, 1, row++, 1, 1);
+  }
   gtk_grid_attach(GTK_GRID(grid), label("Receive (ms):"), 0, row, 1, 1);
   gtk_grid_attach(GTK_GRID(grid), rxl, 1, row++, 1, 1);
   GtkWidget* txl = ui->txl = gtk_combo_box_text_new_with_entry();
@@ -1005,6 +1083,18 @@ void build_settings(const std::string& conf, const std::vector<vc::Interface>& i
   gtk_combo_box_set_active(GTK_COMBO_BOX(tick), vc::tick_index(f));
   gtk_grid_attach(GTK_GRID(grid), label("Mixing tick:"), 0, row, 1, 1);
   gtk_grid_attach(GTK_GRID(grid), tick, 1, row++, 1, 1);
+  GtkWidget* packet = ui->packet = gtk_combo_box_text_new();
+  for (const auto& l : vc::packet_labels(f)) gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(packet), l.c_str());
+  gtk_combo_box_set_active(GTK_COMBO_BOX(packet), vc::packet_index(f));
+  gtk_grid_attach(GTK_GRID(grid), label("Network packets:"), 0, row, 1, 1);
+  gtk_grid_attach(GTK_GRID(grid), packet, 1, row++, 1, 1);
+  g_signal_connect(packet, "changed", G_CALLBACK(+[](GtkComboBox* c, gpointer) {
+                     const int i = gtk_combo_box_get_active(c);
+                     if (!g_settings || !g_settings->d || i < 0) return;
+                     g_settings->f.tx_packet_frames = vc::packet_of_index(g_settings->f, i);
+                     settings_tick_changed(*g_settings);
+                   }),
+                   nullptr);
   // The daemon's suggestion for the transmit latency, and a button that puts
   // it in the field (Apply still saves it).
   GtkWidget* sugbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
@@ -1111,13 +1201,29 @@ void build_settings(const std::string& conf, const std::vector<vc::Interface>& i
   }
   gtk_grid_attach(GTK_GRID(grid), more, 0, row++, 2, 1);
 
+  heading("Event mode (kept away from the Dante network while running)");
+  auto event_box = [&](const char* text, bool on) {
+    GtkWidget* c = gtk_check_button_new_with_label(text);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(c), on);
+    gtk_grid_attach(GTK_GRID(grid), c, 0, row++, 2, 1);
+    return c;
+  };
+  ui->ev_mode = event_box("Event mode on (everything is put back when Virgil stops)", f.event_mode);
+  ui->ev_route = event_box("No internet route out of the Dante adapter", f.event_no_default_route);
+  ui->ev_wifi = event_box("Switch Wi-Fi off (a Wi-Fi mixing app loses its connection)", f.event_wifi_off);
+
   GtkWidget* err = ui->err = gtk_label_new("");
   gtk_label_set_line_wrap(GTK_LABEL(err), TRUE);
   gtk_label_set_max_width_chars(GTK_LABEL(err), 60);
   gtk_widget_set_halign(err, GTK_ALIGN_START);
   gtk_grid_attach(GTK_GRID(grid), err, 0, row++, 2, 1);
 
-  gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(d))), grid, TRUE, TRUE, 0);
+  GtkWidget* scroll = gtk_scrolled_window_new(nullptr, nullptr);
+  gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+  gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scroll), TRUE);
+  gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scroll), 640);
+  gtk_container_add(GTK_CONTAINER(scroll), grid);
+  gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(d))), scroll, TRUE, TRUE, 0);
   g_signal_connect(d, "response", G_CALLBACK(on_settings_response), nullptr);
   g_signal_connect(d, "destroy", G_CALLBACK(+[](GtkWidget* w, gpointer) {
                      if (g_settings && g_settings->d == w) {
@@ -1202,6 +1308,7 @@ void build_menu() {
                    }),
                    nullptr);
   gtk_menu_shell_append(GTK_MENU_SHELL(g_menu), g_autostart_item);
+  menu_item("Check for updates\u2026", check_updates_now);
   menu_item("About Virgil", show_about);
   menu_sep();
   menu_item("Quit Virgil Control", quit_app);
@@ -1315,6 +1422,7 @@ void on_activate(GtkApplication*, gpointer) {
   }
   if (!(g_start_hidden && g_have_tray)) show_window();
   if (g_open_desktop) show_desktop_audio();
+  check_updates(true);
 }
 
 int on_command_line(GApplication* app, GApplicationCommandLine* cl, gpointer) {

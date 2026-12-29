@@ -1,7 +1,17 @@
 # Changelog
 
-## Unreleased
-Improvements taken from [Audbol/Virgil-Virtual-Soundcard](https://github.com/Audbol/Virgil-Virtual-Soundcard) 0.8.6-0.9.0, keeping the Inferno engine of the bio builds. Not yet tried with Dante hardware.
+## 0.9.6bio (2026-12-29)
+The first release of this fork for Windows, Linux and Raspberry Pi as well as macOS. The engine stays Inferno (upstream 0.9 moved to virgil-dante). Windows, Linux and Raspberry Pi builds pass their automated tests; they have not been tried on a real Dante network.
+
+- **Windows and Linux: what the macOS builds had.** *Event mode* (the default route off the Dante adapter and Wi-Fi off while Virgil runs, put back when it stops or at the next start after a crash), *no idle sleep while Virgil runs*, and in Virgil Control the latency presets, the network packet size, the event mode switches and *Check for updates*. On Linux event mode needs the packaged service (it now has `CAP_NET_ADMIN`; Wi-Fi off needs NetworkManager), not the portable folder.
+- **Windows:** Dante Controller shows the adapter's traffic and errors.
+- **macOS: Dante Controller shows the real link speed** (it showed 1 Gbit/s whatever the adapter; as upstream 0.9.1).
+- **A failed start is tried again** (from upstream 0.9.1).
+- The web panel hides the macOS-only settings on other systems.
+- Capture hand-over one tick shorter and a receive latency suggestion that follows the engine's slack (from upstream 0.9.0).
+- **Event mode (macOS):** what could not be put back is kept and tried again; routes are checked after changing them.
+
+Also in this release, taken from upstream 0.8.6 to 0.8.8:
 - **Dante network view** in the control panel and at `/api/network`: every Dante device on the network and what it receives from whom, as a wiring diagram. View only.
 - **Wi-Fi mode (and custom latencies above 3 mixing ticks + 1 ms, without short packets): the transmit latency is shared between the audio engine and the sending thread**, so a short stall of the engine is less likely to leave a gap. No latency changes. The SuperLowLat, LowLat, Balanced and Standard presets behave as before. Without short packets the transmit latency suggestion now checks both threads, with 0.5 ms of margin each instead of 1 ms.
 - Diagnostics report how long the audio engine works per tick. A steady stream of dropped received packets is logged once a minute.

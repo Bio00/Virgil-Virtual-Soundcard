@@ -171,7 +171,45 @@ pub fn link_speed_mbps(_ip: Ipv4Addr) -> Option<u32> {
   None
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+/// Virgil patch: the adapter's counters from `GetIfEntry2`.
+#[cfg(windows)]
+fn read_counters(ip: Ipv4Addr) -> Option<Counters> {
+  /// `MIB_IF_ROW2` (`netioapi.h`): what is not used here stays bytes.
+  #[repr(C)]
+  struct Row {
+    luid: u64,
+    index: u32,
+    /// `InterfaceGuid` to `ReceiveLinkSpeed`.
+    between: [u8; 1192],
+    /// `InOctets` ... `OutQLen`, in the order of the header.
+    counters: [u64; 18],
+  }
+  const _: () = assert!(core::mem::size_of::<Row>() == 1352);
+  const IN_OCTETS: usize = 0;
+  const IN_ERRORS: usize = 4;
+  const OUT_OCTETS: usize = 9;
+  const OUT_ERRORS: usize = 13;
+
+  #[link(name = "iphlpapi")]
+  extern "system" {
+    fn GetIfEntry2(row: *mut Row) -> u32;
+  }
+
+  let index = netdev::get_interfaces()
+    .into_iter()
+    .find(|i| i.ipv4.iter().any(|n| n.addr() == ip))?
+    .index;
+  let mut row = Row { luid: 0, index, between: [0; 1192], counters: [0; 18] };
+  // SAFETY: `row` is a whole, writable MIB_IF_ROW2 naming the adapter by index.
+  (unsafe { GetIfEntry2(&mut row) } == 0).then(|| Counters {
+    tx_bytes: row.counters[OUT_OCTETS] as u32,
+    rx_bytes: row.counters[IN_OCTETS] as u32,
+    tx_errors: row.counters[OUT_ERRORS] as u32,
+    rx_errors: row.counters[IN_ERRORS] as u32,
+  })
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 fn read_counters(_ip: Ipv4Addr) -> Option<Counters> {
   None
 }
@@ -192,7 +230,7 @@ mod tests {
     assert_eq!(utilization(&first, &prev, &now, 0.0).tx_rate, 0);
   }
 
-  #[cfg(any(target_os = "macos", target_os = "linux"))]
+  #[cfg(any(target_os = "macos", target_os = "linux", windows))]
   #[test]
   fn reads_the_loopback_interface_only_for_its_address() {
     assert!(read_counters(Ipv4Addr::LOCALHOST).is_some());

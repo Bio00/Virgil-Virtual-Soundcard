@@ -15,6 +15,9 @@ SetCompressor /SOLID lzma
 !ifndef SRC_DIR
   !define SRC_DIR "..\.."
 !endif
+!ifndef LABEL
+  !define LABEL "${VERSION}"
+!endif
 !ifndef OUT_FILE
   !define OUT_FILE "Virgil-${VERSION}-win64-setup.exe"
 !endif
@@ -33,12 +36,12 @@ OutFile "${OUT_FILE}"
 InstallDir "$PROGRAMFILES64\Virgil"
 InstallDirRegKey HKLM "${UNINST_KEY}" "InstallLocation"
 RequestExecutionLevel admin
-BrandingText "${PRODUCT} ${VERSION}"
+BrandingText "${PRODUCT} ${LABEL}"
 
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "${PRODUCT}"
-VIAddVersionKey "ProductVersion" "${VERSION}"
-VIAddVersionKey "FileVersion" "${VERSION}"
+VIAddVersionKey "ProductVersion" "${LABEL}"
+VIAddVersionKey "FileVersion" "${LABEL}"
 VIAddVersionKey "FileDescription" "${PRODUCT} installer"
 VIAddVersionKey "LegalCopyright" "Virgil Project"
 
@@ -210,7 +213,7 @@ Section "Virgil" SecMain
   ; Add/Remove Programs.
   WriteUninstaller "$INSTDIR\uninstall.exe"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${PRODUCT}"
-  WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "${LABEL}"
   WriteRegStr HKLM "${UNINST_KEY}" "Publisher" "Virgil Project"
   WriteRegStr HKLM "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\virgild.exe"
@@ -223,6 +226,9 @@ SectionEnd
 
 Section "Uninstall"
   Call un.StopService
+  ; Event mode: put back what a crashed service left (nothing otherwise).
+  nsExec::Exec '"$INSTDIR\virgild.exe" --event-restore'
+  Pop $0
   nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM virgil-control.exe'
   Pop $0
   ; "Start with Windows" is a per-user HKCU Run value written by Virgil

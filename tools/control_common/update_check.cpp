@@ -1,10 +1,29 @@
 #include "update_check.h"
 
+#include "api.h"
+
 namespace vc {
 
 const char* const kUpdateRepo = "Bio00/Virgil-Virtual-Soundcard";
 const char* const kUpdateReleasesApi = "https://api.github.com/repos/Bio00/Virgil-Virtual-Soundcard/releases?per_page=30";
 const char* const kUpdateReleasesPage = "https://github.com/Bio00/Virgil-Virtual-Soundcard/releases";
+
+bool parse_releases(const std::string& text, std::vector<ReleaseInfo>* out) {
+  Json j;
+  if (!parse_json(text, &j) || j.type != Json::Array) return false;
+  for (size_t i = 0; i < j.size(); ++i) {
+    const Json& r = j[i];
+    ReleaseInfo info;
+    info.tag = r["tag_name"].str();
+    info.name = r["name"].str();
+    info.url = r["html_url"].str();
+    info.published_at = r["published_at"].str();
+    info.draft = r["draft"].boolean();
+    info.prerelease = r["prerelease"].boolean();
+    out->push_back(info);
+  }
+  return true;
+}
 
 UpdateCheck pick_update(const std::string& current_version, const std::vector<ReleaseInfo>& releases) {
   UpdateCheck r;

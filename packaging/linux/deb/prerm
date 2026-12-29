@@ -1,9 +1,12 @@
 #!/bin/sh
 set -e
+# Event mode: after stopping, put back what a crashed daemon left.
+restore() { /usr/bin/virgild --event-restore >/dev/null 2>&1 || true; }
 if [ -d /run/systemd/system ]; then
 	case "$1" in
 	remove)
 		systemctl disable --now virgild.service >/dev/null 2>&1 || true
+		restore
 		# Added by the Raspberry Pi installer; goes away with Virgil.
 		systemctl disable virgil-cpu-performance.service >/dev/null 2>&1 || true
 		;;

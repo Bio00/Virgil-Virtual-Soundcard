@@ -1,10 +1,14 @@
 cmake_minimum_required(VERSION 3.16)
-project(virgil VERSION 0.9.5 LANGUAGES C CXX)
-# Marks a patched build in the version Virgil shows (e.g. -DVIRGIL_VERSION_SUFFIX=-dcfix
-# shows 0.8.3-dcfix); the numeric version used by packages and bundles stays.
+project(virgil VERSION 0.9.6 LANGUAGES C CXX)
+# Marks the build in the version Virgil shows: "bio" for this fork's releases
+# (0.9.6bio, tagged v0.9.6bio), e.g. -DVIRGIL_VERSION_SUFFIX=bio-test for another; the numeric version used by packages and bundles stays.
 # Defaults to the VIRGIL_BUILD_SUFFIX environment variable, so every platform's
 # packaging script (and the Release workflow's `suffix` input) marks the build.
-set(VIRGIL_VERSION_SUFFIX "$ENV{VIRGIL_BUILD_SUFFIX}" CACHE STRING "text appended to the version Virgil shows")
+set(_suffix "$ENV{VIRGIL_BUILD_SUFFIX}")
+if(_suffix STREQUAL "")
+  set(_suffix "bio")
+endif()
+set(VIRGIL_VERSION_SUFFIX "${_suffix}" CACHE STRING "text appended to the version Virgil shows")
 set(VIRGIL_VERSION_STRING "${PROJECT_VERSION}${VIRGIL_VERSION_SUFFIX}")
 
 set(CMAKE_CXX_STANDARD 17)
@@ -98,6 +102,9 @@ target_link_libraries(virgild PRIVATE virgil_net)
 if(APPLE)
   target_link_libraries(virgild PRIVATE "-framework IOKit" "-framework CoreFoundation")
 endif()
+if(WIN32)
+  target_link_libraries(virgild PRIVATE wlanapi iphlpapi ws2_32 advapi32)
+endif()
 
 add_executable(virgil-latency-probe tools/virgil_latency_probe.cpp)
 target_link_libraries(virgil-latency-probe PRIVATE virgil_client)
@@ -160,6 +167,7 @@ elseif(WIN32)
                  tools/control_win/desktop_audio.cpp tools/control_win/desktop_audio_ui.cpp
                  tools/control_win/wasapi.cpp tools/control_win/asio_host.cpp
                  tools/control_common/desktop_audio_settings.cpp)
+  target_compile_definitions(virgil-control PRIVATE VIRGIL_VERSION="${VIRGIL_VERSION_STRING}")
   target_include_directories(virgil-control PRIVATE tools/control_win tools/control_common branding)
   # Audio interface sources / outputs through the interface's own ASIO driver
   # (tools/control_win/asio_host.cpp) need the Steinberg ASIO SDK's headers;
@@ -174,7 +182,7 @@ elseif(WIN32)
     target_link_options(virgil-control PRIVATE /MANIFEST:NO)  # control.rc embeds ours
   endif()
   target_link_libraries(virgil-control PRIVATE d2d1 dwrite windowscodecs dwmapi comctl32 ole32
-                        ws2_32 shell32 user32 gdi32 advapi32 winmm)
+                        ws2_32 shell32 user32 gdi32 advapi32 winmm winhttp)
   # Desktop audio (tools/control_win/desktop_audio.cpp) attaches to the
   # soundcard like a driver.
   target_link_libraries(virgil-control PRIVATE virgil_client)
@@ -225,6 +233,7 @@ install(FILES README.md LICENSE NOTICE.md config/virgil.conf.example DESTINATION
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   configure_file(packaging/linux/virgild.service.in ${CMAKE_BINARY_DIR}/virgild.service @ONLY)
   install(FILES ${CMAKE_BINARY_DIR}/virgild.service DESTINATION lib/systemd/system)
+  install(FILES packaging/linux/polkit/50-virgil.rules DESTINATION ${CMAKE_INSTALL_DATADIR}/polkit-1/rules.d)
   # Not installed as /etc/virgil/virgil.conf: the daemon rewrites that file,
   # so it is no package conffile. The package scripts (deb postinst, rpm
   # %post) copy this default there when it is missing.
@@ -261,7 +270,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
       "Low-latency Dante-compatible virtual soundcard (unofficial)")
   set(CPACK_PACKAGE_DESCRIPTION
       "Virgil joins Dante networks as an audio device and exposes its channels as an ALSA soundcard. Network compatibility comes from Inferno, an independent open-source project. Virgil is not affiliated with or endorsed by Audinate; Dante is a registered trademark of Audinate Pty Ltd.")
-  set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/Audbol/Virgil-Virtual-Soundcard")
+  set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/Bio00/Virgil-Virtual-Soundcard")
 
   set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
   set(CPACK_DEBIAN_PACKAGE_SECTION sound)
