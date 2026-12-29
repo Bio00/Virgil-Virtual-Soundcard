@@ -575,7 +575,7 @@ bool route_row(const EventRoute& r, MIB_IPFORWARD_ROW2* row) {
   void* a = r.v6 ? static_cast<void*>(&row->NextHop.Ipv6.sin6_addr) : static_cast<void*>(&row->NextHop.Ipv4.sin_addr);
   if (inet_pton(af, r.gateway.c_str(), a) != 1) return false;
   row->Metric = r.metric;
-  row->Protocol = MIB_IPPROTO_NETMGMT;
+  row->Protocol = static_cast<decltype(row->Protocol)>(MIB_IPPROTO_NETMGMT);
   return true;
 }
 bool has_route(const EventRoute& r) {
@@ -768,7 +768,7 @@ void EventGuard::apply(const Config& cfg, const std::string& ifname) {
       if (!delete_route(r)) {
         if (!route_failed_logged_)
           VIRGIL_LOG_WARN("event mode: could not remove the %s default route via %s on %s", r.v6 ? "IPv6" : "IPv4",
-                          r.gateway.c_str(), r.ifname.c_str());
+                          r.gateway.c_str(), ifname.c_str());
         route_failed_logged_ = true;
         continue;
       }
@@ -777,7 +777,7 @@ void EventGuard::apply(const Config& cfg, const std::string& ifname) {
                         "subnet are not affected)", ifname.c_str());
       if (!known)
         VIRGIL_LOG_INFO("event mode: removed the %s default route via %s on %s", r.v6 ? "IPv6" : "IPv4",
-                        r.gateway.c_str(), r.ifname.c_str());
+                        r.gateway.c_str(), ifname.c_str());
       else
         ++reraised_;  // configd or a router advertisement brought it back
     }
