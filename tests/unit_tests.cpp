@@ -676,7 +676,9 @@ TEST(low_latency_transmit_config) {
   Config d;
   std::string err;
   // Default: the classic send delay and minimum.
-  CHECK(parse_config("[device]\n", &d, &err) && validate_config(&d, &err));
+  // (tx_latency_us as given: the default is 6 ms on Windows, 4 ms elsewhere,
+  // and the send delay without short packets follows it.)
+  CHECK(parse_config("[device]\ntx_latency_us = 4000\n", &d, &err) && validate_config(&d, &err));
   CHECK(d.tx_send_delay_us() == 2500 && d.min_tx_latency_us() == 3500);
   CHECK(format_config(d).find("tx_packet_frames") == std::string::npos);
   // 16-frame packets at 48 kHz (334 us), 0.25 ms tick, 0.3 ms wake margin:
@@ -807,7 +809,7 @@ TEST(settings_presets_are_valid) {
   vc::apply_preset(f, vc::Preset::WiFi);
   CHECK(f.wifi && !f.master_capable && f.rx_latency_ms == "20" && f.tx_packet_frames == 0 && f.tick_us == 1000);
   vc::apply_preset(f, vc::Preset::Standard);
-  CHECK(!f.wifi && f.rx_latency_ms == "4" && f.tx_latency_ms == "4" && f.output_margin_us == 10000);
+  CHECK(!f.wifi && f.rx_latency_ms == "4" && f.tx_latency_ms == (Config().tx_latency_us == 6000 ? "6" : "4") && f.output_margin_us == 10000);
 }
 
 TEST(update_check_picks_newer_release) {

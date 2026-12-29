@@ -666,7 +666,9 @@ const PRESETS = {
                         tx_latency_us: "4000", output_margin_us: null }, ptp: { wifi: "false" } },
 };
 document.querySelectorAll("button[data-preset]").forEach(b => b.addEventListener("click", () => {
-  const p = PRESETS[b.dataset.preset];
+  const p = JSON.parse(JSON.stringify(PRESETS[b.dataset.preset]));
+  // The Windows default transmit latency is 6 ms.
+  if (b.dataset.preset === "standard" && S.status && S.status.platform === "windows") p.device.tx_latency_us = "6000";
   for (const [sec, keys] of Object.entries(p))
     for (const [k, v] of Object.entries(keys))
       S.cfg = v === null ? removeKey(S.cfg, sec, k) : setKey(S.cfg, sec, k, v);

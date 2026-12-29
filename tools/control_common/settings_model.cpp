@@ -192,7 +192,11 @@ void apply_preset(SettingsForm& f, Preset p) {
       f.tx_packet_frames = 0;
       f.tx_wake_margin_us = 0;
       f.rx_latency_ms = "4";
+#if defined(_WIN32)
+      f.tx_latency_ms = "6";  // the Windows default (Config::tx_latency_us)
+#else
       f.tx_latency_ms = "4";
+#endif
       f.output_margin_us = 10000;
       f.wifi = false;
       break;
